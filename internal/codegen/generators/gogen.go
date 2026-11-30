@@ -96,7 +96,8 @@ const (
 
 // Go type names used in generated code.
 const (
-	TimeType       = "time.Time"
+	DateType       = "time.Time"
+	TimeType       = "bson.Timestamp"
 	ObjectIdType   = "bson.ObjectID"
 	BsonAType      = "bson.A"
 	BsonEType      = "bson.E"
@@ -131,6 +132,7 @@ var (
 	// opaqueTypes are encoded as-is and tagged "opaque" so the codec does
 	// not rewrite them.
 	opaqueTypes = []string{
+		DateType,
 		TimeType,
 		ObjectIdType,
 		BsonAType,
@@ -160,9 +162,12 @@ var (
 		StringType,
 		ByteType,
 		RuneType,
+		DateType,
 		TimeType,
 		ObjectIdType,
 	}
+
+	specialCharRegex = regexp.MustCompile(`^[^\w_]|^[\d]|([^\w])`)
 )
 
 // TemplateFunctions returns the functions available to the code generation
@@ -223,7 +228,7 @@ func GoGenRender(dir string, fileName string, packageName string, types Types) {
 	if err := tmpl.Execute(&buffer, &GoGenModel{packageName, imports, types}); err != nil {
 		panic(err)
 	}
-	dest := fmt.Sprintf("%s.autogen.go", fileName)
+	dest := fmt.Sprintf("%s/%s.autogen.go", dir, fileName)
 	os.WriteFile(dest, buffer.Bytes(), os.ModePerm)
 	if err := Exec("gofmt", dir, "-w", dest); err != nil {
 		panic(err)
@@ -320,7 +325,7 @@ func ToGoTypeModel(in codegen.TypedParam, parents []string, forceOptional bool) 
 				return nil, fmt.Errorf("unspecified type")
 			}
 			isEnum = true
-			constructedTypeName := flaten(currentIdentSlice)
+			constructedTypeName := strcase.ToScreamingSnake(specialCharRegex.ReplaceAllString(flaten(currentIdentSlice), ""))
 			constructedType = []string{constructedTypeName}
 			enumType := flaten([]string{"$", constructedTypeName})
 			out[enumType] = make(map[string][2]string)
@@ -333,8 +338,8 @@ func ToGoTypeModel(in codegen.TypedParam, parents []string, forceOptional bool) 
 				switch t := value.(type) {
 				case string:
 					{
-						enumValue := fmt.Sprintf("\"%s\"", t)
-						out[enumType][flaten(append(currentIdentSlice, t))] = [2]string{enumValue}
+						enumValue := fmt.Sprintf("\"%s\"", strcase.ToScreamingSnake(specialCharRegex.ReplaceAllString(t, "")))
+						out[enumType][strcase.ToScreamingSnake(flaten([]string{constructedTypeName, "_", specialCharRegex.ReplaceAllString(t, "")}))] = [2]string{enumValue}
 					}
 				default:
 					{
@@ -487,7 +492,7 @@ func ToGoCombinatorType(explicitKey string, value codegen.TypedParam, parents []
 	identKey := MakePascalCase(explicitKey)
 	isDynamicIdent := false
 	if strings.TrimSpace(identKey) == EmptyString {
-		identKey = uuid.NewString()
+		identKey = strings.ReplaceAll(uuid.NewString(), "-", "")
 		isDynamicIdent = true
 	}
 
@@ -591,7 +596,7 @@ func WithRequired(required bool) GoTypeOption {
 // types. A "null" type makes the result a pointer. More than two types
 // yield any.
 func GetGoType(in []string, name string, opts ...GoTypeOption) (string, error) {
-	if len(in) > 2 {
+	if len(in) > 1 {
 		return "any", nil
 	}
 
@@ -635,6 +640,10 @@ func GetGoType(in []string, name string, opts ...GoTypeOption) (string, error) {
 		case static.TypeString, static.TypeJavaScript, static.TypeRegex:
 			{
 				typ = StringType
+			}
+		case static.TypeDate:
+			{
+				typ = DateType
 			}
 		case static.TypeTimeStamp:
 			{

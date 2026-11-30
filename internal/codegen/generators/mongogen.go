@@ -95,6 +95,10 @@ func WithNullableItems(b bool) BsonSchemaGenerationOption {
 // collection validator. If in has Conditions, the schema and the conditions
 // are combined with $and.
 func ToMongoValidationSchema(in *BsonSchemaModel) (string, error) {
+	if in == nil {
+		return "", fmt.Errorf("input is nil")
+	}
+
 	val := any(in)
 
 	if in.Conditions != nil {

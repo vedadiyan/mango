@@ -200,6 +200,7 @@ const (
 	TypeRegex      BasicType = "regex"
 	TypeJavaScript BasicType = "javascript"
 	TypeInt        BasicType = "int"
+	TypeDate       BasicType = "date"
 	TypeTimeStamp  BasicType = "timestamp"
 	TypeLong       BasicType = "long"
 	TypeDecimal    BasicType = "decimal"
