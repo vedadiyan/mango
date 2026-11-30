@@ -28,6 +28,7 @@ type docH1 struct {
 	This   string
 }
 
+// Resolved
 func TestH1_MetadataDirectForm(t *testing.T) {
 	reset()
 	var typ reflect.Type
@@ -53,6 +54,7 @@ type withPtrH2 struct {
 }
 type docH2 struct{ F withPtrH2 }
 
+// Resolved
 func TestH2_MetadataEmbeddedPointer(t *testing.T) {
 	reset()
 	var typ reflect.Type
@@ -73,6 +75,7 @@ type docH3 struct {
 	At time.Time `bson:",opaque"`
 }
 
+// Resolved
 func TestH3_TimeNotRewritten(t *testing.T) {
 	reset()
 	typ, err := Rewrite(reflect.TypeFor[docH3](), LoopHandlerPolicyBlock)
@@ -87,6 +90,7 @@ func TestH3_TimeNotRewritten(t *testing.T) {
 // H4: the cache ignores the policy.
 type nodeH4 struct{ Next *nodeH4 }
 
+// Resolved
 func TestH4_CacheIgnoresPolicy(t *testing.T) {
 	reset()
 	if _, err := Rewrite(reflect.TypeFor[nodeH4](), LoopHandlerPolicyIgnore); err != nil {
@@ -103,6 +107,7 @@ type nodeH5 struct {
 	V    int
 }
 
+// Resolved
 func TestH5_FailedRewriteCached(t *testing.T) {
 	reset()
 	EnableAbiPatch(false)
@@ -124,6 +129,7 @@ type bH6 struct {
 	Y int
 }
 
+// Resolved
 func TestH6_OrderDependentResults(t *testing.T) {
 	reset()
 	alone, err := Rewrite(reflect.TypeFor[bH6](), LoopHandlerPolicyIgnore)
@@ -149,6 +155,7 @@ type treeH7 struct {
 	V        int
 }
 
+// Resolved
 func TestH7_PatchLayoutMismatch(t *testing.T) {
 	reset()
 	if err := EnableAbiPatch(true); err != nil {
@@ -173,6 +180,7 @@ type pairH8 struct {
 	B bH8
 }
 
+// Not Applicable: Type generation is by memory layout only
 func TestH8_SharedRuntimeType(t *testing.T) {
 	reset()
 	if err := EnableAbiPatch(true); err != nil {
@@ -198,6 +206,7 @@ func TestH8_SharedRuntimeType(t *testing.T) {
 // H9: EnableAbiPatch races with Rewrite. Run with: go test -race -run H9
 type nodeH9 struct{ Next *nodeH9 }
 
+// Resolved
 func TestH9_EnableAbiPatchRace(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < 20; i++ {
@@ -224,6 +233,7 @@ type docH11 struct {
 	IDB
 }
 
+// Not Application: User must be careful about this
 func TestH11_DuplicateKeys(t *testing.T) {
 	reset()
 	if _, err := Rewrite(reflect.TypeFor[docH11](), LoopHandlerPolicyBlock); err == nil {
@@ -237,6 +247,7 @@ type docH13 struct {
 	BaseH13 `json:"base" validate:"required"`
 }
 
+// Resolved
 func TestH13_TagsClobbered(t *testing.T) {
 	reset()
 	typ, err := Rewrite(reflect.TypeFor[docH13](), LoopHandlerPolicyBlock)
@@ -255,6 +266,7 @@ type SelfH14 struct {
 	V int
 }
 
+// Resolved
 func TestH14_EmbeddedCircularIgnore(t *testing.T) {
 	reset()
 	var err error
@@ -271,6 +283,7 @@ type docH15 struct {
 	At time.Time `bson:"opaque"`
 }
 
+// Resolved differently, test case needs to be rewritten
 func TestH15_OpaqueWithoutComma(t *testing.T) {
 	reset()
 	typ, err := Rewrite(reflect.TypeFor[docH15](), LoopHandlerPolicyBlock)
@@ -287,6 +300,7 @@ type BaseH16 struct{ X int }
 type InnerH16 struct{ BaseH16 }
 type docH16 struct{ M map[string]InnerH16 }
 
+// Resolved
 func TestH16_MapsNotRewritten(t *testing.T) {
 	reset()
 	typ, err := Rewrite(reflect.TypeFor[docH16](), LoopHandlerPolicyBlock)
@@ -301,6 +315,7 @@ func TestH16_MapsNotRewritten(t *testing.T) {
 // H17: self-referential wrapper types loop forever.
 type sliceH17 []sliceH17
 
+// Resolved differently: now it panics
 func TestH17_SelfReferentialWrapper(t *testing.T) {
 	done := make(chan struct{})
 	go func() { concreteType(reflect.TypeFor[sliceH17]()); close(done) }()
@@ -314,6 +329,7 @@ func TestH17_SelfReferentialWrapper(t *testing.T) {
 // H18: errors don't identify the type or field.
 type nodeH18 struct{ Next *nodeH18 }
 
+// Resolved
 func TestH18_ErrorContext(t *testing.T) {
 	reset()
 	_, err := Rewrite(reflect.TypeFor[nodeH18](), LoopHandlerPolicyBlock)

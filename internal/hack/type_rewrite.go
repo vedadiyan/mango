@@ -319,5 +319,5 @@ func isMetadata(src reflect.Type) (reflect.StructTag, bool) {
 
 // isOpaque reports whether the bson tag value str includes the "opaque" option.
 func isOpaque(str string) bool {
-	return slices.Contains(strings.Split(str, ","), "opaque")
+	return slices.Contains(strings.Split(str, ",")[1:], "opaque")
 }
