@@ -151,9 +151,21 @@ func (w *Rewriter) typeRewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflec
 			}
 			out = reflect.ArrayOf(indirectType.Len(), res)
 		}
+	case reflect.Map:
+		{
+			key, err := w.typeRewrite(indirectType.Key(), crhp)
+			if err != nil {
+				return nil, err
+			}
+			value, err := w.typeRewrite(indirectType.Elem(), crhp)
+			if err != nil {
+				return nil, err
+			}
+			out = reflect.MapOf(key, value)
+		}
 	case reflect.Struct:
 		{
-			res, err := w.structRewrite(indirectType, crhp)
+			res, err := w.structRewrite(indirectType)
 			if err != nil {
 				return nil, err
 			}
@@ -178,17 +190,7 @@ func (w *Rewriter) typeRewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflec
 // structRewrite rebuilds the struct type src, rewriting each field with
 // StructField.Build. src is tracked for circular-reference detection while
 // its fields are processed.
-func (w *Rewriter) structRewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflect.Type, error) {
-	value, ok := typeCache[src]
-	if !ok {
-		value = make(map[LoopHandlerPolicy]reflect.Type)
-		typeCache[src] = value
-	} else {
-		if out, ok := value[crhp]; ok {
-			return out, nil
-		}
-	}
-
+func (w *Rewriter) structRewrite(src reflect.Type) (reflect.Type, error) {
 	var finalResult reflect.Type
 	out := make([]reflect.StructField, 0)
 	w.loopDetector.track(src, &finalResult)
@@ -204,8 +206,6 @@ func (w *Rewriter) structRewrite(src reflect.Type, crhp LoopHandlerPolicy) (refl
 		out = append(out, *f)
 	}
 	finalResult = reflect.StructOf(out)
-	w.cleanUp[src] = crhp
-	typeCache[src][crhp] = finalResult
 	return finalResult, nil
 }
 
@@ -233,7 +233,7 @@ func (sf *StructField) Build() (*reflect.StructField, error) {
 
 	// Circular reference: apply the configured policy.
 	if sf.rewriter.loopHandlerPolicy == LoopHandlerPolicyBlock {
-		return nil, fmt.Errorf("circular references are not allowed")
+		return nil, fmt.Errorf("circular references are not allowed: %s", sf.field.Type)
 	}
 
 	// Defer patching the field type until all types have been built.
@@ -247,6 +247,7 @@ func (sf *StructField) Build() (*reflect.StructField, error) {
 	// Hide the field by making it blank and unexported.
 	if sf.rewriter.loopHandlerPolicy == LoopHandlerPolicyIgnore {
 		sf.field.Name = "_"
+		sf.field.Anonymous = false
 		sf.field.PkgPath = "_"
 	}
 
@@ -274,7 +275,8 @@ func getAnonymityAndTag(field *reflect.StructField) (bool, reflect.StructTag) {
 	}
 
 	if field.Anonymous {
-		return true, reflect.StructTag(`bson:",inline"`)
+		tag := strings.ReplaceAll(string(field.Tag), field.Tag.Get("bson"), "")
+		return true, reflect.StructTag(fmt.Sprintf(`bson:",inline" %s`, tag))
 	}
 
 	return field.Anonymous, field.Tag

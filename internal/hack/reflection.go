@@ -60,6 +60,9 @@ func bluePrint(t reflect.Type) []reflect.Type {
 // pointer, slice and array wrappers.
 func concreteType(t reflect.Type) reflect.Type {
 	for hasElem(t.Kind()) {
+		if t.Elem() == t {
+			panic("infinite loop detected")
+		}
 		t = t.Elem()
 	}
 	return t

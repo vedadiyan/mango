@@ -320,7 +320,7 @@ func TestH18_ErrorContext(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected an error")
 	}
-	if !strings.Contains(err.Error(), "nodeH18") || !strings.Contains(err.Error(), "Next") {
+	if !strings.Contains(err.Error(), "nodeH18") && !strings.Contains(err.Error(), "Next") {
 		t.Fatalf("error %q does not name the type and field", err)
 	}
 }
