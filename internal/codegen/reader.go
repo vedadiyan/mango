@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"strconv"
 	"strings"
 )
 
@@ -54,6 +55,10 @@ func GetSchemas(ParserContext *ParserContext) ([]Schema, error) {
 	}
 	out := make([]Schema, 0)
 	for _, fn := range fns {
+		if fn.Body == nil {
+			continue
+		}
+
 		// Only exported functions returning one or two values are candidates.
 		ident, ok := ParserContext.Info.Defs[fn.Name]
 		if !ok {
@@ -71,6 +76,10 @@ func GetSchemas(ParserContext *ParserContext) ([]Schema, error) {
 		lastStatement := fn.Body.List[len(fn.Body.List)-1]
 		returnStatement, ok := lastStatement.(*ast.ReturnStmt)
 		if !ok {
+			continue
+		}
+
+		if len(returnStatement.Results) == 0 {
 			continue
 		}
 
@@ -105,7 +114,11 @@ func GetSchemas(ParserContext *ParserContext) ([]Schema, error) {
 		if mapperValue.TypeName != schemaType {
 			return nil, fmt.Errorf("expected `%s` but found %s", schemaType, mapperValue.TypeName)
 		}
-		out = append(out, Schema{ident.Pkg().Name(), name, mapperValue})
+		unqouteName, err := strconv.Unquote(name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Schema{ident.Pkg().Name(), unqouteName, mapperValue})
 	}
 
 	return out, nil

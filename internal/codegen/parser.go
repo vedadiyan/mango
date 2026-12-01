@@ -127,24 +127,73 @@ func (pc *ParserContext) ParseBasicLit(bl *ast.BasicLit) (any, error) {
 	case token.INT:
 		{
 			val := constant.MakeFromLiteral(bl.Value, bl.Kind, 0)
-			num, ok := constant.Int64Val(val)
-			if !ok {
-				return "", fmt.Errorf("`%s` is not int", bl.Value)
+			num, err := strconv.ParseInt(val.ExactString(), 10, 64)
+			if err != nil {
+				return nil, err
 			}
 			return num, nil
 		}
-	case token.FLOAT, token.IMAG:
+	case token.IMAG:
 		{
 			val := constant.MakeFromLiteral(bl.Value, bl.Kind, 0)
-			num, ok := constant.Float64Val(val)
-			if !ok {
-				return "", fmt.Errorf("`%s` is not float", bl.Value)
+			num, err := strconv.ParseComplex(val.ExactString(), 128)
+			if err != nil {
+				return nil, err
+			}
+			return num, nil
+		}
+	case token.FLOAT:
+		{
+			val := constant.MakeFromLiteral(bl.Value, bl.Kind, 0)
+			num, err := strconv.ParseFloat(val.ExactString(), 64)
+			if err != nil {
+				return nil, err
 			}
 			return num, nil
 		}
 	default:
 		{
 			return "", fmt.Errorf("`%s` is not statically typed", bl.Value)
+		}
+	}
+}
+
+func (pc *ParserContext) ParseNegativeLit(bl *Negative) (any, error) {
+	innerExpr, ok := bl.Expr.(*ast.BasicLit)
+	if !ok {
+		return nil, fmt.Errorf("%v unsupported statement", bl)
+	}
+	switch innerExpr.Kind {
+	case token.INT:
+		{
+			val := constant.MakeFromLiteral(innerExpr.Value, innerExpr.Kind, 0)
+			num, err := strconv.ParseInt(val.ExactString(), 10, 64)
+			if err != nil {
+				return nil, err
+			}
+			return num * -1, nil
+		}
+	case token.IMAG:
+		{
+			val := constant.MakeFromLiteral(innerExpr.Value, innerExpr.Kind, 0)
+			num, err := strconv.ParseComplex(val.ExactString(), 128)
+			if err != nil {
+				return nil, err
+			}
+			return num * -1, nil
+		}
+	case token.FLOAT:
+		{
+			val := constant.MakeFromLiteral(innerExpr.Value, innerExpr.Kind, 0)
+			num, err := strconv.ParseFloat(val.ExactString(), 64)
+			if err != nil {
+				return nil, err
+			}
+			return num * -1, nil
+		}
+	default:
+		{
+			return "", fmt.Errorf("`%s` is not statically typed", innerExpr.Value)
 		}
 	}
 }
@@ -263,6 +312,10 @@ func (pc *ParserContext) ParseExpr(current ast.Expr, origin ast.Expr) (any, erro
 		{
 			return pc.ParseBasicLit(t)
 		}
+	case *Negative:
+		{
+			return pc.ParseNegativeLit(t)
+		}
 	case *ast.Ident:
 		{
 			return pc.ParseIdent(t, origin)
@@ -303,16 +356,24 @@ func (pc *ParserContext) ParseExpr(current ast.Expr, origin ast.Expr) (any, erro
 	case *ast.UnaryExpr:
 		{
 			op := t.Op.String()
-			if op != "&" && op != "*" {
+			if op != "&" && op != "*" && op != "-" {
 				return nil, fmt.Errorf("`%v` unsupported statement", t)
 			}
-			return pc.ParseExpr(t.X, origin)
+			expr := t.X
+			if op == "-" {
+				expr = &Negative{t.X}
+			}
+			return pc.ParseExpr(expr, origin)
 		}
 	default:
 		{
 			return nil, fmt.Errorf("`%v` unsupported statement", t)
 		}
 	}
+}
+
+type Negative struct {
+	ast.Expr
 }
 
 // GetTitle returns the schema's Title, or nil if it is not set.
