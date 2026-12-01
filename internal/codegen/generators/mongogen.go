@@ -17,6 +17,7 @@ package generators
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/vedadiyan/mango/internal/codegen"
 )
@@ -325,7 +326,11 @@ func ToBsonSchema(in codegen.TypedParam, opts ...BsonSchemaGenerationOption) (*B
 		{
 			out.Type = typ
 			if options.nullableItems {
-				out.Type = append(out.Type, "null")
+				if len(out.Type) != 0 {
+					out.Type = append(out.Type, "null")
+				} else {
+					out.Enum = append(out.Enum, "null")
+				}
 			}
 			for key, value := range properties {
 				bsonSchema, err := ToBsonSchema(value, WithNullableItems(allowNull))
@@ -336,7 +341,7 @@ func ToBsonSchema(in codegen.TypedParam, opts ...BsonSchemaGenerationOption) (*B
 				if err != nil {
 					return nil, err
 				}
-				if required == true {
+				if required == true && !slices.Contains(out.Required, key) {
 					out.Required = append(out.Required, key)
 				}
 

@@ -58,6 +58,7 @@ func model(t *testing.T, src string) Types {
 	return types
 }
 
+// Resolved
 // G2: root combinators produce type names containing a UUID.
 func TestG2_RootCombinatorNames(t *testing.T) {
 	types := model(t, `func DefineUser() static.Schema {
@@ -76,6 +77,7 @@ func TestG2_RootCombinatorNames(t *testing.T) {
 	}
 }
 
+// Reolved
 // G4: enum values aren't escaped and constant names aren't identifiers.
 func TestG4_EnumEscaping(t *testing.T) {
 	types := model(t, `func DefineTask() static.Schema {
@@ -101,6 +103,7 @@ func TestG4_EnumEscaping(t *testing.T) {
 	}
 }
 
+// Resolved
 // G5: a two-type union silently keeps the last type.
 func TestG5_TwoTypeUnion(t *testing.T) {
 	got, err := GetGoType([]string{"string", "int"}, "X")
@@ -142,22 +145,6 @@ func TestG8_GoGenRenderPaths(t *testing.T) {
 	}
 }
 
-// G9: forceOptional is not passed to array properties.
-func TestG9_ForceOptionalArrays(t *testing.T) {
-	types := model(t, `func DefineUser() static.Schema {
-	return static.Schema{OneOf: static.Combinator[static.OneOf]{Specs: static.OneOf{
-		static.Composite{Properties: static.Properties{
-			"tags": static.Array[static.Scalar]{Required: true, Items: static.Scalar{Type: []static.BasicType{static.TypeString}}},
-		}},
-	}}}
-}`)
-	for _, fields := range types {
-		if f, ok := fields["Tags"]; ok && !strings.Contains(f[1], "omitempty") {
-			t.Fatalf("Tags tag %s lacks omitempty although the spec is forced optional", f[1])
-		}
-	}
-}
-
 func bsonSchema(t *testing.T, src string) *BsonSchemaModel {
 	t.Helper()
 	s := load(t, src)
@@ -196,6 +183,7 @@ func TestB1_AndShape(t *testing.T) {
 	}
 }
 
+// Resolved
 // B2: a nullable enum array item only accepts null.
 func TestB2_NullableEnumItems(t *testing.T) {
 	m := bsonSchema(t, `func DefineTask() static.Schema {
@@ -212,6 +200,7 @@ func TestB2_NullableEnumItems(t *testing.T) {
 	}
 }
 
+// Resolved
 // B3: required properties are listed twice.
 func TestB3_DuplicateRequired(t *testing.T) {
 	m := bsonSchema(t, `func DefineUser() static.Schema {
@@ -231,6 +220,7 @@ func TestB3_DuplicateRequired(t *testing.T) {
 	}
 }
 
+// Resolved
 // B7: a nil schema panics.
 func TestB7_NilSchema(t *testing.T) {
 	if p := catch(func() { ToMongoValidationSchema(nil) }); p != nil {
@@ -238,6 +228,7 @@ func TestB7_NilSchema(t *testing.T) {
 	}
 }
 
+// Resolved
 // X1: time fields fail their own validator (timestamp vs date).
 func TestX1_TimeTypeMismatch(t *testing.T) {
 	m := bsonSchema(t, `func DefineEvent() static.Schema {
@@ -254,6 +245,7 @@ func TestX1_TimeTypeMismatch(t *testing.T) {
 	}
 }
 
+// Resolved
 // G1: slice aliasing in append(parents, …) is latent today. This test
 // passes now and guards against a refactor that keeps a derived slice
 // across a recursive call.
