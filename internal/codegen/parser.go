@@ -61,8 +61,11 @@ type (
 
 // Fully qualified names of the schema types recognized by the parser.
 const (
-	ScalarType    = "github.com/vedadiyan/mango/static.Scalar"
-	CompositeType = "github.com/vedadiyan/mango/static.Composite"
+	ScalarType     = "github.com/vedadiyan/mango/static.Scalar"
+	CompositeType  = "github.com/vedadiyan/mango/static.Composite"
+	EnumStringType = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.String]"
+	EnumIntType    = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.Int]"
+	EnumIntFloat   = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.Float]"
 
 	OneOf = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.OneOf]"
 	AnyOf = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.AnyOf]"
@@ -127,10 +130,7 @@ func (pc *ParserContext) ParseBasicLit(bl *ast.BasicLit) (any, error) {
 	case token.INT:
 		{
 			val := constant.MakeFromLiteral(bl.Value, bl.Kind, 0)
-			num, err := strconv.ParseInt(val.ExactString(), 10, 64)
-			if err != nil {
-				return nil, err
-			}
+			num, _ := constant.Int64Val(val)
 			return num, nil
 		}
 	case token.IMAG:
@@ -145,10 +145,7 @@ func (pc *ParserContext) ParseBasicLit(bl *ast.BasicLit) (any, error) {
 	case token.FLOAT:
 		{
 			val := constant.MakeFromLiteral(bl.Value, bl.Kind, 0)
-			num, err := strconv.ParseFloat(val.ExactString(), 64)
-			if err != nil {
-				return nil, err
-			}
+			num, _ := constant.Float64Val(val)
 			return num, nil
 		}
 	default:
@@ -167,10 +164,7 @@ func (pc *ParserContext) ParseNegativeLit(bl *Negative) (any, error) {
 	case token.INT:
 		{
 			val := constant.MakeFromLiteral(innerExpr.Value, innerExpr.Kind, 0)
-			num, err := strconv.ParseInt(val.ExactString(), 10, 64)
-			if err != nil {
-				return nil, err
-			}
+			num, _ := constant.Int64Val(val)
 			return num * -1, nil
 		}
 	case token.IMAG:
@@ -185,10 +179,7 @@ func (pc *ParserContext) ParseNegativeLit(bl *Negative) (any, error) {
 	case token.FLOAT:
 		{
 			val := constant.MakeFromLiteral(innerExpr.Value, innerExpr.Kind, 0)
-			num, err := strconv.ParseFloat(val.ExactString(), 64)
-			if err != nil {
-				return nil, err
-			}
+			num, _ := constant.Float64Val(val)
 			return num * -1, nil
 		}
 	default:
@@ -641,7 +632,7 @@ func isArray(typeName string) bool {
 	nextToken := subMatches[2]
 
 	switch nextToken {
-	case ScalarType, CompositeType:
+	case ScalarType, CompositeType, EnumStringType, EnumIntType, EnumIntFloat:
 		{
 			return true
 		}

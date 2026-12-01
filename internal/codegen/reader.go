@@ -114,11 +114,8 @@ func GetSchemas(ParserContext *ParserContext) ([]Schema, error) {
 		if mapperValue.TypeName != schemaType {
 			return nil, fmt.Errorf("expected `%s` but found %s", schemaType, mapperValue.TypeName)
 		}
-		unqouteName, err := strconv.Unquote(name)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, Schema{ident.Pkg().Name(), unqouteName, mapperValue})
+		name, _ = strconv.Unquote(name)
+		out = append(out, Schema{ident.Pkg().Name(), name, mapperValue})
 	}
 
 	return out, nil

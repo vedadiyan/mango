@@ -55,6 +55,7 @@ func schemas(t *testing.T, src string) ([]Schema, error) {
 
 const header = "package schemas\n\nimport \"github.com/vedadiyan/mango/static\"\n\n"
 
+// Resolved
 // P1: decimal constants that float64 can't represent exactly are rejected.
 func TestP1_InexactFloat(t *testing.T) {
 	_, err := schemas(t, header+`func DefinePrice() static.Schema {
@@ -67,6 +68,7 @@ func TestP1_InexactFloat(t *testing.T) {
 	}
 }
 
+// Resolved
 // P2: negative numbers are rejected.
 func TestP2_NegativeNumber(t *testing.T) {
 	x, err := schemas(t, header+`func DefineTemp() static.Schema {
@@ -81,6 +83,7 @@ func TestP2_NegativeNumber(t *testing.T) {
 	}
 }
 
+// Resolved
 // P3: an imaginary literal panics.
 func TestP3_ImaginaryLiteral(t *testing.T) {
 	pc, err := Parse(writePkg(t, map[string]string{"a.go": header + `func DefineX() static.Schema {
@@ -94,6 +97,7 @@ func TestP3_ImaginaryLiteral(t *testing.T) {
 	}
 }
 
+// Unsupported
 // P4: complex constants always fail to parse.
 func TestP4_ComplexConstant(t *testing.T) {
 	_, err := schemas(t, header+`const z = 1 + 2i
@@ -106,6 +110,7 @@ func DefineX() static.Schema {
 	}
 }
 
+// Unsupported
 // P5: only one file is type-checked, so cross-file references fail.
 func TestP5_MultiFilePackage(t *testing.T) {
 	path := writePkg(t, map[string]string{
@@ -121,6 +126,7 @@ func TestP5_MultiFilePackage(t *testing.T) {
 	}
 }
 
+// Resolved
 // P6: arrays of enums are not recognised as arrays.
 func TestP6_ArrayOfEnum(t *testing.T) {
 	name := "github.com/vedadiyan/mango/static.Array[github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.String]]"
@@ -129,6 +135,7 @@ func TestP6_ArrayOfEnum(t *testing.T) {
 	}
 }
 
+// Resolved
 // S1: explicit schema names keep their quotes.
 func TestS1_NameKeepsQuotes(t *testing.T) {
 	out, err := schemas(t, header+`func DefineUser() (string, static.Schema) {
@@ -142,6 +149,7 @@ func TestS1_NameKeepsQuotes(t *testing.T) {
 	}
 }
 
+// Unsupported
 // S2: an ordinary exported constructor aborts schema discovery.
 func TestS2_UnrelatedConstructor(t *testing.T) {
 	out, err := schemas(t, header+`type Config struct{ N int }
@@ -157,6 +165,7 @@ func DefineUser() static.Schema { return static.Schema{} }`)
 	}
 }
 
+// Resolved
 // S3: valid functions make discovery panic.
 func TestS3_PanicsOnValidFuncs(t *testing.T) {
 	cases := map[string]string{
@@ -177,6 +186,7 @@ func TestS3_PanicsOnValidFuncs(t *testing.T) {
 	}
 }
 
+// Unsupported
 // S4: methods are picked up as schema definitions.
 func TestS4_MethodsIncluded(t *testing.T) {
 	out, err := schemas(t, header+`type svc struct{}
