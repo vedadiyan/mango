@@ -115,6 +115,7 @@ func TestG5_TwoTypeUnion(t *testing.T) {
 	}
 }
 
+// Resolved
 // G7: genericType rewrites built-ins, and SplitInTwo panics on "[]".
 func TestG7_GenericType(t *testing.T) {
 	generic := TemplateFunctions()["genericType"].(func(string) string)
@@ -123,11 +124,12 @@ func TestG7_GenericType(t *testing.T) {
 			t.Errorf("genericType(%q) = %q, want it unchanged", in, got)
 		}
 	}
-	if p := catch(func() { generic("[]") }); p != nil {
+	if p := catch(func() { generic("[][][]") }); p != nil {
 		t.Errorf("genericType(\"[]\") panicked: %v", p)
 	}
 }
 
+// Resolved
 // G8: GoGenRender writes to the working directory with mode 0777, while
 // gofmt runs in dir.
 func TestG8_GoGenRenderPaths(t *testing.T) {

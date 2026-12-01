@@ -144,6 +144,10 @@ var (
 	// systemTypes are built-in and well-known types, left unchanged by the
 	// genericType template function.
 	systemTypes = []string{
+		"any",
+		"bson.M",
+		"bson.A",
+		"bson.D",
 		BoolType,
 		IntType,
 		Int8Type,
@@ -190,7 +194,7 @@ func TemplateFunctions() template.FuncMap {
 			if !slices.Contains(systemTypes, values[1]) {
 				return fmt.Sprintf("%sT", values[0])
 			}
-			return in
+			return strings.Join(values, "")
 		},
 		"trimPrefix": func(in string, prefix string) string {
 			return strings.TrimPrefix(in, prefix)
@@ -752,6 +756,7 @@ func SplitInTwo(re *regexp.Regexp, s string) []string {
 	}
 
 	matches := re.FindAllStringIndex(s, n)
+
 	strings := make([]string, 0, len(matches))
 
 	for i := range len(matches) - 1 {
@@ -761,6 +766,11 @@ func SplitInTwo(re *regexp.Regexp, s string) []string {
 		}
 
 		strings = append(strings, s[match[0]:match[1]])
+	}
+
+	if len(matches) == 1 {
+		x := s[matches[0][0]:]
+		return []string{x, "any"}
 	}
 
 	finalMatch := matches[len(matches)-1]
