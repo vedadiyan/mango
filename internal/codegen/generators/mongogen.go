@@ -36,7 +36,7 @@ type (
 	BsonSchemaModel struct {
 		Title        *string                     `json:"title,omitempty"`
 		Description  *string                     `json:"description,omitempty"`
-		Type         []string                    `json:"bsonType,omitempty"`
+		Type         []*string                   `json:"bsonType,omitempty"`
 		Properties   map[string]*BsonSchemaModel `json:"properties,omitempty"`
 		Items        any                         `json:"items,omitempty"` // *BsonSchemaModel or []*BsonSchemaModel
 		Required     []string                    `json:"required,omitempty"`
@@ -324,12 +324,14 @@ func ToBsonSchema(in codegen.TypedParam, opts ...BsonSchemaGenerationOption) (*B
 		}
 	default:
 		{
-			out.Type = typ
+			for _, t := range typ {
+				out.Type = append(out.Type, &t)
+			}
 			if options.nullableItems {
 				if len(out.Type) != 0 {
-					out.Type = append(out.Type, "null")
+					out.Type = append(out.Type, nil)
 				} else {
-					out.Enum = append(out.Enum, "null")
+					out.Enum = append(out.Enum, nil)
 				}
 			}
 			for key, value := range properties {
@@ -352,9 +354,9 @@ func ToBsonSchema(in codegen.TypedParam, opts ...BsonSchemaGenerationOption) (*B
 				switch t := items.(type) {
 				case codegen.Items:
 					{
-						out.Type = []string{"array"}
+						out.Type = []*string{new("array")}
 						if options.nullableItems {
-							out.Type = append(out.Type, "null")
+							out.Type = append(out.Type, nil)
 						}
 						items := make([]*BsonSchemaModel, 0)
 						for _, item := range t {
@@ -368,9 +370,9 @@ func ToBsonSchema(in codegen.TypedParam, opts ...BsonSchemaGenerationOption) (*B
 					}
 				case codegen.TypedParam:
 					{
-						out.Type = []string{"array"}
+						out.Type = []*string{new("array")}
 						if options.nullableItems {
-							out.Type = append(out.Type, "null")
+							out.Type = append(out.Type, nil)
 						}
 						val, err := ToBsonSchema(t, WithNullableItems(allowNull))
 						if err != nil {

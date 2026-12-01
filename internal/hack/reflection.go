@@ -26,6 +26,9 @@ func indirect(src reflect.Type) (reflect.Type, int) {
 	n := 0
 	if src.Kind() == reflect.Pointer {
 		for current.Kind() == reflect.Pointer {
+			if current == current.Elem() {
+				panic("infinite loop detected")
+			}
 			current = current.Elem()
 			n++
 		}

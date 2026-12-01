@@ -172,6 +172,8 @@ var (
 	}
 
 	specialCharRegex = regexp.MustCompile(`^[^\w_]|^[\d]|([^\w])`)
+
+	specialCharRegexAllowWhiteSpace = regexp.MustCompile(`^[^\w_]|^[\d]|([^\w\s])`)
 )
 
 // TemplateFunctions returns the functions available to the code generation
@@ -190,6 +192,9 @@ func TemplateFunctions() template.FuncMap {
 			return strings.HasPrefix(a, b)
 		},
 		"genericType": func(in string) string {
+			if len(strings.TrimSpace(in)) == 0 {
+				return "any"
+			}
 			values := SplitInTwo(splitPattern, in)
 			if !slices.Contains(systemTypes, values[1]) {
 				return fmt.Sprintf("%sT", values[0])
@@ -334,6 +339,8 @@ func ToGoTypeModel(in codegen.TypedParam, parents []string, forceOptional bool) 
 			enumType := flaten([]string{"$", constructedTypeName})
 			out[enumType] = make(map[string][2]string)
 
+			// Enum parsing is buggy
+			// TO FIX
 			typ := EmptyString
 			for _, value := range explicitEnum {
 				if typ == EmptyString {
@@ -342,13 +349,13 @@ func ToGoTypeModel(in codegen.TypedParam, parents []string, forceOptional bool) 
 				switch t := value.(type) {
 				case string:
 					{
-						enumValue := fmt.Sprintf("\"%s\"", strcase.ToScreamingSnake(specialCharRegex.ReplaceAllString(t, "")))
+						enumValue := fmt.Sprintf(`"%s"`, specialCharRegexAllowWhiteSpace.ReplaceAllString(t, " "))
 						out[enumType][strcase.ToScreamingSnake(flaten([]string{constructedTypeName, "_", specialCharRegex.ReplaceAllString(t, "")}))] = [2]string{enumValue}
 					}
 				default:
 					{
 						enumValue := fmt.Sprintf("%v", t)
-						out[enumType][flaten(append(currentIdentSlice, enumValue))] = [2]string{enumValue}
+						out[enumType][strcase.ToScreamingSnake(flaten([]string{constructedTypeName, "_", specialCharRegex.ReplaceAllString(fmt.Sprintf("%v", t), "")}))] = [2]string{enumValue}
 					}
 				}
 			}

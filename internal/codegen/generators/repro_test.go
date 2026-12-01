@@ -197,7 +197,7 @@ func TestB2_NullableEnumItems(t *testing.T) {
 	if item == nil {
 		t.Fatal("labels has no item schema")
 	}
-	if len(item.Type) == 1 && item.Type[0] == "null" {
+	if len(item.Type) == 1 && item.Type[0] == nil {
 		t.Fatalf("item bsonType is [\"null\"] with enum %v: no enum value can pass", item.Enum)
 	}
 }
@@ -242,8 +242,8 @@ func TestX1_TimeTypeMismatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bt := m.Properties["at"].Type; goType == TimeType && len(bt) > 0 && bt[0] == "Timestamp" {
-		t.Fatalf("Go type is %s (stored as BSON date) but validator requires bsonType %q", goType, bt[0])
+	if bt := m.Properties["at"].Type; goType == TimeType && len(bt) > 0 && *bt[0] == "Timestamp" {
+		t.Fatalf("Go type is %s (stored as BSON date) but validator requires bsonType %q", goType, *bt[0])
 	}
 }
 
