@@ -49,6 +49,10 @@ func WithConverter(fn Converter) Option {
 //
 // target must be a non-nil pointer.
 func Copy(src any, target any, opts ...Option) error {
+	if src == nil || target == nil {
+		return nil
+	}
+
 	var fn Converter
 	if opts != nil {
 		options := &options{}
@@ -66,14 +70,18 @@ func Copy(src any, target any, opts ...Option) error {
 
 // cp copies sv into tv. See Copy.
 func cp(sv reflect.Value, tv reflect.Value, fn Converter) error {
-	// Allocate target pointers and dereference source pointers.
-	for tv.Kind() == reflect.Pointer {
-		tv.Set(reflect.New(tv.Type().Elem()))
-		tv = tv.Elem()
+	if !sv.IsValid() || sv.IsZero() {
+		return nil
 	}
 
 	for sv.Kind() == reflect.Pointer {
 		sv = sv.Elem()
+	}
+
+	// Allocate target pointers and dereference source pointers.
+	for tv.Kind() == reflect.Pointer {
+		tv.Set(reflect.New(tv.Type().Elem()))
+		tv = tv.Elem()
 	}
 
 	switch sv.Kind() {
@@ -93,12 +101,23 @@ func cp(sv reflect.Value, tv reflect.Value, fn Converter) error {
 					return nil
 				}
 			// Copy element by element, preserving length and capacity.
-			case reflect.Slice, reflect.Array:
+			case reflect.Slice:
 				{
 					tv.SetZero()
-					tv.Grow(sv.Cap())
+					tv.Grow(sv.Len())
 					tv.SetLen(sv.Len())
-					tv.SetCap(sv.Cap())
+					tv.SetCap(sv.Len())
+
+					for i := range sv.Len() {
+						if err := cp(sv.Index(i), tv.Index(i), fn); err != nil {
+							return err
+						}
+					}
+					return nil
+				}
+			case reflect.Array:
+				{
+					tv.SetZero()
 					for i := range sv.Len() {
 						if err := cp(sv.Index(i), tv.Index(i), fn); err != nil {
 							return err
@@ -122,6 +141,7 @@ func cp(sv reflect.Value, tv reflect.Value, fn Converter) error {
 			if fn != nil {
 				return fn(sv, tv)
 			}
+
 			tv.Set(sv)
 			return nil
 		}
