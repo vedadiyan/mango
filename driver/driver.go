@@ -109,7 +109,7 @@ func (c *Client) Disconnect(ctx context.Context) error {
 
 // Database returns a handle to the named database, configured by opts.
 func (c *Client) Database(name string, opts ...DatabaseOption) *Database {
-	databaseOptions := &DatabaseOptions{}
+	databaseOptions := &DatabaseOptions{&options.DatabaseOptionsBuilder{}}
 	for _, opt := range opts {
 		opt(databaseOptions)
 	}
