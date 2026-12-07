@@ -109,21 +109,20 @@ func TestT7_CapacityOverAllocation(t *testing.T) {
 	}
 }
 
-// R4: copying a zero value must overwrite the target, not leave stale data.
+type docR4 struct {
+	Name  string
+	Count int
+}
+
+// R4: copying a zero-value struct must overwrite the target, not leave
+// stale data.
 func TestR4_ZeroSourceOverwrites(t *testing.T) {
-	x := 5
-	if err := Copy(0, &x); err != nil {
+	dst := docR4{Name: "old", Count: 5}
+	if err := Copy(docR4{}, &dst); err != nil {
 		t.Fatal(err)
 	}
-	if x != 0 {
-		t.Errorf("Copy(0, &x) left x = %d, want 0", x)
-	}
-	s := "old"
-	if err := Copy("", &s); err != nil {
-		t.Fatal(err)
-	}
-	if s != "" {
-		t.Errorf("Copy(\"\", &s) left s = %q, want \"\"", s)
+	if dst != (docR4{}) {
+		t.Errorf("Copy(docR4{}, &dst) left dst = %+v, want zero value", dst)
 	}
 }
 

@@ -70,7 +70,8 @@ func Copy(src any, target any, opts ...Option) error {
 
 // cp copies sv into tv. See Copy.
 func cp(sv reflect.Value, tv reflect.Value, fn Converter) error {
-	if !sv.IsValid() || sv.IsZero() {
+	if k := sv.Kind(); !sv.IsValid() || ((k == reflect.Pointer || k == reflect.Interface) && sv.IsNil()) {
+		tv.SetZero()
 		return nil
 	}
 
