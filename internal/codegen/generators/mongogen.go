@@ -361,7 +361,7 @@ func ToBsonSchema(in codegen.TypedParam, opts ...BsonSchemaGenerationOption) (*B
 					{
 						out.Type = []*string{new("array")}
 						if options.nullableItems {
-							out.Type = append(out.Type, nil)
+							out.Type = append(out.Type, new("null"))
 						}
 						items := make([]*BsonSchemaModel, 0)
 						for _, item := range t {
