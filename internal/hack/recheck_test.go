@@ -36,23 +36,17 @@ func TestH8b_CollisionWithinOneRewrite(t *testing.T) {
 		t.Skip("ABI patching unsupported:", err)
 	}
 	defer EnableAbiPatch(false)
-
-	val := rootH8b{}
-	val.P.Next = &qH8b{Back: &val.P, A: 1}
-
 	root, err := Rewrite(reflect.TypeFor[rootH8b](), LoopHandlerPolicyHandle)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	cp := reflect.NewAt(root, unsafe.Pointer(&val)).UnsafePointer()
-
-	backToRoot := (*rootH8b)(cp)
-
-	if !reflect.DeepEqual(val, *backToRoot) {
-		t.FailNow()
+	p, u := root.Field(0).Type, root.Field(1).Type
+	if got := p.Field(0).Type.Elem().Field(0).Type.Elem(); got != p {
+		t.Errorf("P'.Next.Back points to a %d-byte struct, want P' (%d bytes)", got.Size(), p.Size())
 	}
-	_ = backToRoot
+	if got := u.Field(0).Type.Elem().Field(0).Type.Elem(); got != u {
+		t.Errorf("U'.Next.Back points to a %d-byte struct, want U' (%d bytes)", got.Size(), u.Size())
+	}
 }
 
 type pRec struct{ Next *qRec }

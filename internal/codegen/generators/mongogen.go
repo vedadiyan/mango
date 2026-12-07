@@ -17,6 +17,7 @@ package generators
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/vedadiyan/mango/internal/codegen"
@@ -73,7 +74,7 @@ type (
 		// Conditions are query conditions that must hold in addition to the
 		// schema. They are not part of the JSON Schema itself; see
 		// ToMongoValidationSchema.
-		Conditions []map[string]any `json:"-"`
+		Conditions map[string]any `json:"-"`
 	}
 
 	// BsonSchemaGenerationOptions configures ToBsonSchema.
@@ -106,11 +107,7 @@ func ToMongoValidationSchema(in *BsonSchemaModel) (string, error) {
 		conditionalMap := map[string]any{
 			"$jsonSchema": in,
 		}
-		for _, i := range in.Conditions {
-			for key, value := range i {
-				conditionalMap[key] = value
-			}
-		}
+		maps.Copy(conditionalMap, in.Conditions)
 		val = conditionalMap
 	}
 

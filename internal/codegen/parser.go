@@ -22,6 +22,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"regexp"
 	"strconv"
 )
@@ -853,7 +854,7 @@ func (r RawSchema) GetProperties() (Properties, error) {
 
 // GetConditions returns the schema's Conditions as plain maps, with nested
 // schemas converted recursively. It returns nil if Conditions is not set.
-func (r RawSchema) GetConditions() ([]map[string]any, error) {
+func (r RawSchema) GetConditions() (map[string]any, error) {
 	typedParam, err := r.LookupCast[TypedParam]("Conditions")
 	if err != nil {
 		return nil, err
@@ -874,8 +875,8 @@ func (r RawSchema) GetObjectName() (*string, error) {
 }
 
 // parseCondition converts a list of condition literals to plain maps.
-func parseCondition(rawSchema []any) ([]map[string]any, error) {
-	items := make([]map[string]any, 0)
+func parseCondition(rawSchema []any) (map[string]any, error) {
+	values := make(map[string]any)
 	for _, value := range rawSchema {
 		typedParam, err := Cast[TypedParam](value)
 		if err != nil {
@@ -888,10 +889,19 @@ func parseCondition(rawSchema []any) ([]map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		items = append(items, res...)
+		for _, val := range res {
+			for key, value := range val {
+				innerValues := make(map[string]any)
+				for _, v := range value.([]map[string]any) {
+					maps.Copy(innerValues, v)
+				}
+				values[key] = innerValues
+			}
+
+		}
 	}
 
-	return items, nil
+	return values, nil
 }
 
 // getConditions converts r to a plain map, converting nested schemas recursively.
