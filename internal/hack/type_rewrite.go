@@ -78,7 +78,9 @@ var (
 // anonymous struct fields are inlined. crhp determines how circular
 // references are handled. Results are cached, and Rewrite is safe for
 // concurrent use.
-func Rewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflect.Type, error) {
+func Rewrite(src reflect.Type, crhp LoopHandlerPolicy) (o reflect.Type, err error) {
+	defer Recover(&err)
+
 	mut.Lock()
 	defer mut.Unlock()
 	value, ok := typeCache[src]
@@ -213,7 +215,9 @@ func (w *Rewriter) structRewrite(src reflect.Type) (reflect.Type, error) {
 // "opaque" option are returned unchanged. Fields that refer to a struct
 // currently being rewritten are handled according to the Rewriter's
 // CircRefHndlrPolicy.
-func (sf *StructField) Build() (*reflect.StructField, error) {
+func (sf *StructField) Build() (o *reflect.StructField, err error) {
+	defer Recover(&err)
+
 	// Opaque fields are left unchanged.
 	if tag, ok := sf.field.Tag.Lookup("bson"); ok && isOpaque(tag) {
 		return sf.field, nil
@@ -320,4 +324,10 @@ func isMetadata(src reflect.Type) (reflect.StructTag, bool) {
 // isOpaque reports whether the bson tag value str includes the "opaque" option.
 func isOpaque(str string) bool {
 	return slices.Contains(strings.Split(str, ",")[1:], "opaque")
+}
+
+func Recover(err *error) {
+	if r := recover(); r != nil {
+		*err = fmt.Errorf("%v", r)
+	}
 }
