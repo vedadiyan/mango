@@ -1,0 +1,321 @@
+# Mango
+
+[![Go Reference](https://pkg.go.dev/badge/github.com/vedadiyan/mango.svg)](https://pkg.go.dev/github.com/vedadiyan/mango)
+[![Go Version](https://img.shields.io/badge/go-1.27.1%2B-00ADD8?logo=go)](go.mod)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](#license)
+
+Mango is a schema-first toolkit for MongoDB in Go. You describe a collection
+once, as Go code, and Mango generates both the Go types you program against
+and the `$jsonSchema` validator MongoDB enforces, so the two cannot drift
+apart.
+
+> **Status: alpha.** APIs may change between releases. Code generation is
+> currently exposed through internal packages; a command-line tool is planned.
+> See [Project status](#project-status).
+
+## Table of contents
+
+- [Why Mango](#why-mango)
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Concepts](#concepts)
+- [Project status](#project-status)
+- [Project layout](#project-layout)
+- [Development](#development)
+- [Contributing](#contributing)
+- [Code of conduct](#code-of-conduct)
+- [Security](#security)
+- [License](#license)
+
+## Why Mango
+
+In most Go projects that use MongoDB, three things describe the same data:
+the Go structs, the collection's validator (if there is one) and the
+documentation. They are written by hand and drift apart, and the drift is
+found in production.
+
+Mango makes the schema the single source of truth:
+
+- **Schemas are Go code.** They are checked by the compiler and supported by
+  editors and refactoring tools, with no new language to learn. Schemas are
+  read from source and never executed.
+- **Types and validator come from the same schema.** Field names, types,
+  required fields and enum values match by construction.
+- **Documents are composed from typed fields.** Every field is generated as a
+  small embeddable struct, so projections and partial documents are plain Go
+  structs that the compiler checks, and Mango's codec stores embedded fields
+  inline.
+
+## Features
+
+- Declarative schema DSL (`static`): scalars, objects, arrays, enums,
+  `OneOf`/`AnyOf`/`AllOf`/`Not` combinators, dependencies and query
+  conditions.
+- Generation of Go document types with typed setters and getters, field-name
+  helpers and embeddable field structs.
+- Generation of MongoDB `$jsonSchema` validators, including query conditions.
+- A BSON codec (`codec`) that inlines embedded structs without
+  `bson:",inline"` tags, with configurable handling of circular types.
+- Type-level tags through `mango.Metadata`.
+- A thin wrapper around the official driver (`driver`) with functional
+  options and a client-wide BSON registry.
+
+## Requirements
+
+- Go 1.27.1 or later
+- MongoDB Go driver v2.9.1 or later (`go.mongodb.org/mongo-driver/v2`)
+- MongoDB 5.0 or later for validators with detailed error reporting
+
+## Installation
+
+```sh
+go get github.com/vedadiyan/mango
+```
+
+## Quick start
+
+### 1. Declare a schema
+
+A schema is an exported function that returns a `static.Schema` literal.
+Return a string first to name the schema explicitly; otherwise the name is
+the function name without its `Define` prefix.
+
+```go
+package schemas
+
+import "github.com/vedadiyan/mango/static"
+
+// DefineUser declares the users collection.
+func DefineUser() (string, static.Schema) {
+	return "User", static.Schema{
+		Title: "User",
+		Properties: static.Properties{
+			"name": static.Scalar{Type: []static.BasicType{static.TypeString}, Required: true, MaxLen: 64},
+			"age":  static.Scalar{Type: []static.BasicType{static.TypeInt}, Min: 0},
+			"role": static.Enum[static.String]{Enum: []static.String{"admin", "member"}, Required: true},
+		},
+		Conditions: static.Conditions{
+			{"age": static.Condition{"$gte": 18}},
+		},
+	}
+}
+```
+
+Values must be literals or constants, because schemas are read from source.
+
+### 2. Generate the validator and Go types
+
+From the schema above, Mango produces this validator:
+
+```json
+{
+  "$jsonSchema": {
+    "title": "User",
+    "properties": {
+      "age":  { "bsonType": ["int"], "minimum": 0 },
+      "name": { "bsonType": ["string"], "maxLength": 64 },
+      "role": { "enum": ["admin", "member"] }
+    },
+    "required": ["name", "role"]
+  },
+  "age": { "$gte": 18 }
+}
+```
+
+and Go code along these lines:
+
+```go
+type User bson.D
+
+func NewUser() User
+func (x User) SetUserName(v string) User
+func (x User) GetUserName() (string, error)
+func (x User) SetUserAge(v *int32) User // optional fields are pointers
+func UserNameName() string              // "name": the field's BSON key
+
+// One embeddable struct per field.
+type UserNameSpecs struct {
+	Name string `bson:"name"`
+}
+```
+
+Generation currently runs through the internal `codegen` and
+`codegen/generators` packages (`codegen.Parse`, `codegen.GetSchemas`,
+`generators.ToBsonSchema`, `generators.ToMongoValidationSchema`,
+`generators.ToGoTypeModel` and `generators.GoGenRender`). A command-line tool
+is planned.
+
+### 3. Build documents and queries
+
+```go
+user := schemas.NewUser().
+	SetUserName("Ada").
+	SetUserAge(&age)
+
+filter := bson.M{schemas.UserNameName(): "Ada"} // renaming the field breaks the build, not the query
+```
+
+### 4. Compose documents from fields
+
+Embed the generated field structs to describe exactly the shape you need,
+then register an auto-inlining codec so the embedded fields are stored as
+top-level keys:
+
+```go
+type UserCard struct {
+	schemas.UserNameSpecs
+	schemas.UserRoleSpecs
+}
+
+registry := bson.NewRegistry()
+if err := codec.RegisterCodec[UserCard](registry); err != nil {
+	log.Fatal(err)
+}
+
+client, err := mongo.Connect(options.Client().
+	ApplyURI("mongodb://localhost:27017").
+	SetRegistry(registry))
+```
+
+A `UserCard` is now stored as `{ "name": …, "role": … }` and decoded the same
+way.
+
+## Concepts
+
+### Schema DSL
+
+| Type | Describes |
+|---|---|
+| `static.Schema` | The root of a collection: properties, dependencies, conditions and combinators. |
+| `static.Scalar` | A single value of one or more BSON types, with bounds, length and pattern constraints. |
+| `static.Composite` | A nested object with its own properties. |
+| `static.Array[T]` | A list of `T`; `AllowNull` permits null elements. |
+| `static.Enum[T]` | A fixed set of `Int`, `Float` or `String` values. |
+| `static.Combinator[T]` | `OneOf`, `AnyOf`, `AllOf` or `Not` over a set of specs. |
+| `static.Conditions` | MongoDB query expressions that documents must also satisfy. |
+
+BSON types are named by `static.BasicType` constants such as `TypeString`,
+`TypeInt`, `TypeLong`, `TypeDouble`, `TypeDecimal`, `TypeBool`, `TypeDate`
+(generated as `time.Time`), `TypeObjectId` and `TypeNil`. Use `TypeDate`
+for points in time; `TypeTimeStamp` is MongoDB's internal timestamp type
+(generated as `bson.Timestamp`).
+
+### Inlining and opaque fields
+
+The codec rewrites each registered type into an equivalent type with
+`bson:",inline"` on embedded fields, and encodes and decodes through it.
+Types with their own encoding, such as `time.Time` or `bson.ObjectID`, must be
+tagged `opaque` so they are left unchanged:
+
+```go
+type Event struct {
+	ID bson.ObjectID `bson:"_id,opaque"`
+	At time.Time     `bson:"at,opaque"`
+}
+```
+
+Generated code adds `opaque` for the types it knows about. Two embedded
+fields with the same BSON key are not detected; avoid them when composing.
+
+### Type-level tags with Metadata
+
+`mango.Metadata` attaches tags to a type instead of to each field:
+
+```go
+type Values struct {
+	mango.Metadata `bson:"values,omitempty"`
+	SomeKey        string
+}
+
+type Document struct {
+	Values Values // encoded as if tagged `bson:"values,omitempty"`
+}
+```
+
+### Circular types
+
+Types that refer to themselves are handled by a policy chosen when the codec
+is created:
+
+| Option | Behaviour |
+|---|---|
+| `codec.WithCircRefBlock()` (default) | Return an error. |
+| `codec.WithCircRefIgnore()` | Leave circular fields out of encoding and decoding. |
+| `codec.WithCircRefHandle()` | Support them by patching Go's runtime type data. |
+
+> **`WithCircRefHandle` is experimental.** It relies on Go runtime internals
+> and may break with new Go releases. ABI patching must be enabled once, at
+> program start, before any codec is in use: create codecs that use
+> `WithCircRefHandle` during start-up.
+
+## Project status
+
+Mango is in alpha. Known limitations:
+
+- Code generation has no public API or command-line tool yet.
+- A schema must be in a single file; it cannot reference constants from
+  other files in its package.
+- A package that declares schemas should not contain other exported
+  functions that return composite literals.
+- `Index` fields in the schema DSL are not generated yet.
+- Complex-number constants are not supported.
+- `driver.Database` does not expose collections yet; use the official driver
+  with a registry that has Mango's codecs registered.
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `static/` | The schema DSL. |
+| `codec/` | The auto-inlining BSON codec. |
+| `driver/` | A thin wrapper around the MongoDB driver. |
+| `tools/` | Helpers used by generated code (`Copy`, `FieldName`). |
+| `exports.go` | Public re-exports, such as `mango.Metadata`. |
+| `internal/codegen/` | Schema parsing and discovery. |
+| `internal/codegen/generators/` | Go code and validator generation. |
+| `internal/hack/` | Runtime type rewriting used by the codec. |
+
+## Development
+
+```sh
+go build ./...
+go test ./...
+```
+
+Tests that need a running MongoDB are skipped unless `MANGO_TEST_MONGO_URI`
+is set:
+
+```sh
+MANGO_TEST_MONGO_URI=mongodb://localhost:27017 go test ./codec/
+```
+
+Run the race detector before submitting changes to `internal/hack` or
+`codec`:
+
+```sh
+go test -race ./...
+```
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for how to
+set up a development environment, the coding and testing conventions, and
+how to submit a pull request.
+
+## Code of conduct
+
+This project follows the
+[CNCF Code of Conduct](https://github.com/cncf/foundation/blob/main/code-of-conduct.md).
+See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+## Security
+
+Please do not report security issues in public issues. See
+[SECURITY.md](SECURITY.md) for how to report a vulnerability.
+
+## License
+
+Mango is licensed under the Apache License, Version 2.0. See the
+[license text](https://www.apache.org/licenses/LICENSE-2.0).
