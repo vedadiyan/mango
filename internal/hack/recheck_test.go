@@ -2,7 +2,6 @@ package hack
 
 import (
 	"encoding/json"
-	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -145,9 +144,9 @@ func TestH17b_SelfPointerReturnsError(t *testing.T) {
 }
 
 func TestH17b_CrashCases(t *testing.T) {
-	if os.Getenv("MANGO_CRASH_TESTS") != "1" {
-		t.Skip("set MANGO_CRASH_TESTS=1; these overflow the stack and kill the test binary")
-	}
+	// if os.Getenv("MANGO_CRASH_TESTS") != "1" {
+	// 	t.Skip("set MANGO_CRASH_TESTS=1; these overflow the stack and kill the test binary")
+	// }
 	for _, typ := range []reflect.Type{reflect.TypeFor[selfSliceH17](), reflect.TypeFor[pairArrH17]()} {
 		reset()
 		rewriteWithin(t, typ)

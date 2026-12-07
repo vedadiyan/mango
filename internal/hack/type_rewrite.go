@@ -139,6 +139,9 @@ func (w *Rewriter) typeRewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflec
 	switch indirectType.Kind() {
 	case reflect.Slice:
 		{
+			if src == indirectType.Elem() {
+				return nil, fmt.Errorf("infinite loop detected")
+			}
 			res, err := w.typeRewrite(indirectType.Elem(), crhp)
 			if err != nil {
 				return nil, err
@@ -147,6 +150,9 @@ func (w *Rewriter) typeRewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflec
 		}
 	case reflect.Array:
 		{
+			if src == indirectType.Elem() {
+				return nil, fmt.Errorf("infinite loop detected")
+			}
 			res, err := w.typeRewrite(indirectType.Elem(), crhp)
 			if err != nil {
 				return nil, err

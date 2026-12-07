@@ -108,3 +108,33 @@ func TestT7_CapacityOverAllocation(t *testing.T) {
 		t.Fatalf("copy of 1 element allocated capacity %d", cap(out))
 	}
 }
+
+// R4: copying a zero value must overwrite the target, not leave stale data.
+func TestR4_ZeroSourceOverwrites(t *testing.T) {
+	x := 5
+	if err := Copy(0, &x); err != nil {
+		t.Fatal(err)
+	}
+	if x != 0 {
+		t.Errorf("Copy(0, &x) left x = %d, want 0", x)
+	}
+	s := "old"
+	if err := Copy("", &s); err != nil {
+		t.Fatal(err)
+	}
+	if s != "" {
+		t.Errorf("Copy(\"\", &s) left s = %q, want \"\"", s)
+	}
+}
+
+// R5: a source longer than the target array must return an error, not panic.
+func TestR5_ArrayLongerSource(t *testing.T) {
+	var out [2]int
+	var err error
+	if p := catch(func() { err = Copy([]int{1, 2, 3}, &out) }); p != nil {
+		t.Fatalf("Copy([]int{1,2,3}, &[2]int) panicked: %v", p)
+	}
+	if err == nil {
+		t.Fatal("expected an error: source has 3 elements, target array holds 2")
+	}
+}
