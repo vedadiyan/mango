@@ -3,6 +3,7 @@ package codec
 import (
 	"context"
 	"fmt"
+	"os"
 	"reflect"
 	"testing"
 	"time"
@@ -73,9 +74,16 @@ type TestRegistryType struct {
 	Type string `bson:"type"`
 }
 
+// TestCodec decodes a document from a live MongoDB through a registered
+// codec. It runs only when MANGO_TEST_MONGO_URI is set, for example
+// MANGO_TEST_MONGO_URI=mongodb://localhost:27017.
 func TestCodec(t *testing.T) {
+	uri := os.Getenv("MANGO_TEST_MONGO_URI")
+	if uri == "" {
+		t.Skip("MANGO_TEST_MONGO_URI not set")
+	}
 	r := bson.NewRegistry()
-	client, err := mongo.Connect(options.Client().ApplyURI("mongodb://192.168.169.190:27017").SetRegistry(r))
+	client, err := mongo.Connect(options.Client().ApplyURI(uri).SetRegistry(r))
 	if err != nil {
 		t.FailNow()
 	}

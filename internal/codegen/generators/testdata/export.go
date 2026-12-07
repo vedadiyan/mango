@@ -1,4 +1,4 @@
-package generators
+package testdata
 
 import (
 	"github.com/vedadiyan/mango/static"

@@ -1,0 +1,15 @@
+# OS files
+.DS_Store
+
+# Generated code and schemas
+*.autogen.go
+schema.json
+
+# Temporary packages created by tests
+**/testdata/pkg*/
+
+# Editor and tool files
+.idea/
+.vscode/
+*.out
+*.test

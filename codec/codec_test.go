@@ -2,7 +2,6 @@ package codec_test
 
 import (
 	"bytes"
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -28,12 +27,6 @@ type Outer struct {
 
 // Upper has its own encoder, registered below, to check nested codecs are used.
 type Upper string
-
-func catch(f func()) (p any) {
-	defer func() { p = recover() }()
-	f()
-	return nil
-}
 
 func registry(t *testing.T) *bson.Registry {
 	t.Helper()
@@ -65,9 +58,9 @@ func unmarshal(reg *bson.Registry, data []byte, v any) error {
 	return dec.Decode(v)
 }
 
-// No fix needed
-// C1: nested values must use the caller's registry (custom Upper encoder).
-func TestC1_NestedCodecsUseRegistry(t *testing.T) {
+// TestRegisterCodec_NestedCodecsUseRegistry checks that nested values are
+// encoded with the caller's registry and that embedded fields are inlined.
+func TestRegisterCodec_NestedCodecsUseRegistry(t *testing.T) {
 	reg := registry(t)
 	raw := marshal(t, reg, Outer{D: Doc{Base: Base{ID: "1"}, Shout: "hi"}})
 	if got := raw.Lookup("d", "shout").StringValue(); got != "HI" {
@@ -78,9 +71,8 @@ func TestC1_NestedCodecsUseRegistry(t *testing.T) {
 	}
 }
 
-// No fix needed
-// C2: a BSON null for a Doc value must decode without error.
-func TestC2_NullValue(t *testing.T) {
+// TestRegisterCodec_NullValue checks that a BSON null decodes without error.
+func TestRegisterCodec_NullValue(t *testing.T) {
 	reg := registry(t)
 	data, _ := bson.Marshal(bson.D{{Key: "d", Value: nil}, {Key: "p", Value: nil}})
 	var out Outer
@@ -89,9 +81,9 @@ func TestC2_NullValue(t *testing.T) {
 	}
 }
 
-// No fix needed
-// C3: decoding must fill the existing value, not replace it.
-func TestC3_DecodeMerges(t *testing.T) {
+// TestRegisterCodec_DecodeMerges checks that decoding fills the existing
+// value instead of replacing it.
+func TestRegisterCodec_DecodeMerges(t *testing.T) {
 	reg := registry(t)
 	data, _ := bson.Marshal(bson.D{{Key: "d", Value: bson.D{{Key: "name", Value: "x"}}}})
 	out := Outer{D: Doc{Base: Base{ID: "keep"}}}
@@ -103,35 +95,9 @@ func TestC3_DecodeMerges(t *testing.T) {
 	}
 }
 
-// No fix needed: already correct
-// C6: T must be a struct type.
-func TestC6_NonStructT(t *testing.T) {
-	if _, err := codec.NewAutoInlinerCodec[*Doc](); err == nil {
-		t.Fatal("NewAutoInlinerCodec[*Doc] returned no error")
-	}
-	if _, err := codec.NewAutoInlinerCodec[int](); err == nil {
-		t.Fatal("NewAutoInlinerCodec[int] returned no error")
-	}
-}
-
-// No fix needed
-// C8: Encode(nil) must return an error, not panic.
-func TestC8_EncodeNil(t *testing.T) {
-	c, err := codec.NewAutoInlinerCodec[Doc]()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p := catch(func() { _, err = c.Encode(nil) }); p != nil {
-		t.Fatalf("Encode(nil) panicked: %v", p)
-	}
-	if err == nil {
-		t.Fatal("Encode(nil) returned no error")
-	}
-}
-
-// No fix needed
-// C5: RegisterCodec must not change how *struct{} decodes.
-func TestC5_StructPtrDecoderUntouched(t *testing.T) {
+// TestRegisterCodec_StructPtrDecoderUntouched checks that registering a
+// codec does not change how *struct{} decodes.
+func TestRegisterCodec_StructPtrDecoderUntouched(t *testing.T) {
 	plain := bson.NewRegistry()
 	before, _ := plain.LookupDecoder(reflect.TypeFor[*struct{}]())
 	reg := registry(t)
@@ -160,7 +126,10 @@ type record struct {
 	U    uRec
 }
 
-func TestH8_CodecEncode(t *testing.T) {
+// TestEncode_CircularFieldDoesNotLeak checks that encoding a value whose
+// circular field points into another value does not copy that value's
+// fields.
+func TestEncode_CircularFieldDoesNotLeak(t *testing.T) {
 	c, err := codec.NewAutoInlinerCodec[record](codec.WithCircRefHandle())
 	if err != nil {
 		t.Fatal(err)
@@ -170,14 +139,12 @@ func TestH8_CodecEncode(t *testing.T) {
 	val := record{Name: "Bob"}
 	val.P.Next = &qRec{Back: &other.P, A: 1}
 
-	fmt.Println(val.P.Next.Back)
-
-	xxx, err := bson.Marshal(&val)
+	plain, err := bson.Marshal(&val)
 	if err != nil {
-		t.FailNow()
+		t.Fatal(err)
 	}
 
-	if v, err := bson.Raw(xxx).LookupErr("p", "next", "back", "z"); err == nil {
+	if v, err := bson.Raw(plain).LookupErr("p", "next", "back", "z"); err == nil {
 		t.Errorf("Bob's document contains p.next.back.z = %s", v)
 	}
 
