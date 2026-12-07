@@ -246,6 +246,9 @@ func (sf *StructField) Build() (o *reflect.StructField, err error) {
 		sf.rewriter.loopHandler = append(sf.rewriter.loopHandler, func() error {
 			return abiPatch(sf.structType, sf.fieldIndex, ref, val)
 		})
+		target := concreteType(ref)
+		marker := fmt.Sprintf(`mangoref:"%s.%s"`, target.PkgPath(), target.Name())
+		sf.field.Tag = reflect.StructTag(strings.TrimSpace(string(sf.field.Tag) + " " + marker))
 	}
 
 	// Hide the field by making it blank and unexported.

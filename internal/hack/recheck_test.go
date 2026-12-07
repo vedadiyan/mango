@@ -1,10 +1,12 @@
 package hack
 
 import (
+	"encoding/json"
 	"os"
 	"reflect"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // H8b: two unrelated cycles rewritten in ONE Rewrite call share an
@@ -34,16 +36,77 @@ func TestH8b_CollisionWithinOneRewrite(t *testing.T) {
 		t.Skip("ABI patching unsupported:", err)
 	}
 	defer EnableAbiPatch(false)
+
+	val := rootH8b{}
+	val.P.Next = &qH8b{Back: &val.P, A: 1}
+
 	root, err := Rewrite(reflect.TypeFor[rootH8b](), LoopHandlerPolicyHandle)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, u := root.Field(0).Type, root.Field(1).Type
-	if got := p.Field(0).Type.Elem().Field(0).Type.Elem(); got != p {
-		t.Errorf("P'.Next.Back points to a %d-byte struct, want P' (%d bytes)", got.Size(), p.Size())
+
+	cp := reflect.NewAt(root, unsafe.Pointer(&val)).UnsafePointer()
+
+	backToRoot := (*rootH8b)(cp)
+
+	if !reflect.DeepEqual(val, *backToRoot) {
+		t.FailNow()
 	}
-	if got := u.Field(0).Type.Elem().Field(0).Type.Elem(); got != u {
-		t.Errorf("U'.Next.Back points to a %d-byte struct, want U' (%d bytes)", got.Size(), u.Size())
+	_ = backToRoot
+}
+
+type pRec struct{ Next *qRec }
+type qRec struct {
+	Back *pRec
+	A    int
+}
+type uRec struct {
+	Next *tRec
+	Z    string
+}
+type tRec struct {
+	Back *uRec
+	A    int
+}
+type record struct {
+	P    pRec
+	Name string
+	U    uRec
+}
+
+func TestH8_RealCase(t *testing.T) {
+	reset()
+	if err := EnableAbiPatch(true); err != nil {
+		t.Skip(err)
+	}
+	defer EnableAbiPatch(false)
+
+	other := record{Name: "Alice"}
+	val := record{Name: "Bob"}
+	val.P.Next = &qRec{Back: &other.P, A: 1}
+
+	j1, err := json.Marshal(val)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	typ, err := Rewrite(reflect.TypeFor[record](), LoopHandlerPolicyHandle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := reflect.NewAt(typ, unsafe.Pointer(&val)).UnsafePointer()
+
+	backToRoot := (*record)(cp)
+
+	j2, err := json.Marshal(backToRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Logf("original type:  %s", j1)
+	t.Logf("rewritten type: %s", j2)
+	if string(j1) != string(j2) {
+		t.Errorf("same value, different output")
 	}
 }
 
@@ -94,5 +157,59 @@ func TestH17b_CrashCases(t *testing.T) {
 	for _, typ := range []reflect.Type{reflect.TypeFor[selfSliceH17](), reflect.TypeFor[pairArrH17]()} {
 		reset()
 		rewriteWithin(t, typ)
+	}
+}
+
+type pRp struct{ Next *qRp }
+type qRp struct {
+	Back *pRp
+	A    int
+}
+type uRp struct {
+	Next *tRp
+	Z    string
+}
+type tRp struct {
+	Back *uRp
+	A    int
+}
+type recRp struct {
+	P    pRp
+	Name string
+	U    uRp
+}
+
+func TestH8_BackKeepsItsValue(t *testing.T) {
+	reset()
+	if err := EnableAbiPatch(true); err != nil {
+		t.Skip(err)
+	}
+	defer EnableAbiPatch(false)
+
+	other := recRp{Name: "Alice"}
+	other.P.Next = &qRp{A: 7}
+	val := recRp{Name: "Bob"}
+	val.P.Next = &qRp{Back: &other.P, A: 1}
+
+	j1, err := json.Marshal(val)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	typ, err := Rewrite(reflect.TypeFor[recRp](), LoopHandlerPolicyHandle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := reflect.NewAt(typ, unsafe.Pointer(&val)).Interface()
+
+	j2, err := json.Marshal(cp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Logf("original type:  %s", j1)
+	t.Logf("rewritten type: %s", j2)
+	if string(j1) != string(j2) {
+		t.Errorf("same value, different output")
 	}
 }

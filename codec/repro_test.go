@@ -2,6 +2,7 @@ package codec_test
 
 import (
 	"bytes"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -137,5 +138,56 @@ func TestC5_StructPtrDecoderUntouched(t *testing.T) {
 	after, _ := reg.LookupDecoder(reflect.TypeFor[*struct{}]())
 	if reflect.TypeOf(before) != reflect.TypeOf(after) {
 		t.Fatalf("RegisterCodec replaced the *struct{} decoder (%T -> %T)", before, after)
+	}
+}
+
+type pRec struct{ Next *qRec }
+type qRec struct {
+	Back *pRec
+	A    int
+}
+type uRec struct {
+	Next *tRec
+	Z    string
+}
+type tRec struct {
+	Back *uRec
+	A    int
+}
+type record struct {
+	P    pRec
+	Name string
+	U    uRec
+}
+
+func TestH8_CodecEncode(t *testing.T) {
+	c, err := codec.NewAutoInlinerCodec[record](codec.WithCircRefHandle())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	other := record{Name: "Alice"}
+	val := record{Name: "Bob"}
+	val.P.Next = &qRec{Back: &other.P, A: 1}
+
+	fmt.Println(val.P.Next.Back)
+
+	xxx, err := bson.Marshal(&val)
+	if err != nil {
+		t.FailNow()
+	}
+
+	if v, err := bson.Raw(xxx).LookupErr("p", "next", "back", "z"); err == nil {
+		t.Errorf("Bob's document contains p.next.back.z = %s", v)
+	}
+
+	raw, err := c.Encode(&val)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%s", bson.Raw(raw))
+
+	if v, err := bson.Raw(raw).LookupErr("p", "next", "back", "z"); err == nil {
+		t.Errorf("Bob's document contains p.next.back.z = %s", v)
 	}
 }
