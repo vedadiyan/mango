@@ -334,7 +334,7 @@ func ToBsonSchema(in codegen.TypedParam, opts ...BsonSchemaGenerationOption) (*B
 			}
 			if options.nullableItems {
 				if len(out.Type) != 0 {
-					out.Type = append(out.Type, nil)
+					out.Type = append(out.Type, new("null"))
 				} else {
 					out.Enum = append(out.Enum, nil)
 				}
