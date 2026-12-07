@@ -32,22 +32,46 @@ import (
 )
 
 type (
-	// Aliases for driver types, so callers need not import the driver's
-	// packages directly.
-	Credential            = options.Credential
+	// The following aliases re-export MongoDB driver types, so callers need
+	// not import the driver's packages directly.
+
+	// Credential holds authentication settings. See options.Credential.
+	Credential = options.Credential
+	// AutoEncryptionOptions configures client-side field level encryption.
+	// See options.AutoEncryptionOptions.
 	AutoEncryptionOptions = options.AutoEncryptionOptions
-	DriverInfo            = options.DriverInfo
-	LoggerOptions         = options.LoggerOptions
-	ContextDialer         = options.ContextDialer
-	BSONOptions           = options.BSONOptions
-	ServerAPIOptions      = options.ServerAPIOptions
-	PoolMonitor           = event.PoolMonitor
-	CommandMonitor        = event.CommandMonitor
-	ServerMonitor         = event.ServerMonitor
-	ReadConcern           = readconcern.ReadConcern
-	ReadPref              = readpref.ReadPref
-	Registry              = bson.Registry
-	WriteConcern          = writeconcern.WriteConcern
+	// DriverInfo identifies a library wrapping the driver.
+	// See options.DriverInfo.
+	DriverInfo = options.DriverInfo
+	// LoggerOptions configures driver logging. See options.LoggerOptions.
+	LoggerOptions = options.LoggerOptions
+	// ContextDialer dials network connections. See options.ContextDialer.
+	ContextDialer = options.ContextDialer
+	// BSONOptions configures BSON encoding and decoding.
+	// See options.BSONOptions.
+	BSONOptions = options.BSONOptions
+	// ServerAPIOptions selects a stable server API version.
+	// See options.ServerAPIOptions.
+	ServerAPIOptions = options.ServerAPIOptions
+	// PoolMonitor receives connection pool events. See event.PoolMonitor.
+	PoolMonitor = event.PoolMonitor
+	// CommandMonitor receives command events. See event.CommandMonitor.
+	CommandMonitor = event.CommandMonitor
+	// ServerMonitor receives server monitoring events.
+	// See event.ServerMonitor.
+	ServerMonitor = event.ServerMonitor
+	// ReadConcern sets the consistency of reads.
+	// See readconcern.ReadConcern.
+	ReadConcern = readconcern.ReadConcern
+	// ReadPref selects the servers reads are sent to.
+	// See readpref.ReadPref.
+	ReadPref = readpref.ReadPref
+	// Registry holds the BSON codecs used for encoding and decoding.
+	// See bson.Registry.
+	Registry = bson.Registry
+	// WriteConcern sets the acknowledgement required for writes.
+	// See writeconcern.WriteConcern.
+	WriteConcern = writeconcern.WriteConcern
 
 	// ClientOptions configures a Client.
 	ClientOptions struct {

@@ -155,6 +155,8 @@ func (pc *ParserContext) ParseBasicLit(bl *ast.BasicLit) (any, error) {
 	}
 }
 
+// ParseNegativeLit returns the value of a negated numeric literal, such as
+// -40 or -0.5.
 func (pc *ParserContext) ParseNegativeLit(bl *Negative) (any, error) {
 	innerExpr, ok := bl.Expr.(*ast.BasicLit)
 	if !ok {
@@ -363,6 +365,8 @@ func (pc *ParserContext) ParseExpr(current ast.Expr, origin ast.Expr) (any, erro
 	}
 }
 
+// Negative wraps the operand of a unary minus expression so that
+// ParseNegativeLit can return its negated value.
 type Negative struct {
 	ast.Expr
 }

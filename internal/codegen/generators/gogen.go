@@ -35,10 +35,12 @@ import (
 )
 
 type (
-	// GoBasicType, GoStructType and GoArrayType name Go types in generated code.
-	GoBasicType  string
+	// GoBasicType names a basic Go type in generated code.
+	GoBasicType string
+	// GoStructType names a struct type in generated code.
 	GoStructType string
-	GoArrayType  string
+	// GoArrayType names a slice or array type in generated code.
+	GoArrayType string
 
 	// Types is the model of the code to generate. It maps each type name to
 	// its fields, and each field name to its Go type and struct tag.
@@ -86,12 +88,16 @@ const (
 	// EmptyString is the empty string.
 	EmptyString = ""
 
-	// Supported combinator types.
+	// CombinatorTypeInavlid marks a value that is not a combinator.
 	CombinatorTypeInavlid CombinatorType = "Invalid"
-	CombinatorTypeOneOf   CombinatorType = "OneOf"
-	CombinatorTypeAnyOf   CombinatorType = "AnyOf"
-	CombinatorTypeAllOf   CombinatorType = "AllOf"
-	CombinatorTypeNot     CombinatorType = "Not"
+	// CombinatorTypeOneOf requires exactly one spec to match.
+	CombinatorTypeOneOf CombinatorType = "OneOf"
+	// CombinatorTypeAnyOf requires at least one spec to match.
+	CombinatorTypeAnyOf CombinatorType = "AnyOf"
+	// CombinatorTypeAllOf requires every spec to match.
+	CombinatorTypeAllOf CombinatorType = "AllOf"
+	// CombinatorTypeNot requires its spec not to match.
+	CombinatorTypeNot CombinatorType = "Not"
 )
 
 // Go type names used in generated code.

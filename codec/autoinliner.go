@@ -64,7 +64,8 @@ func WithCircRefIgnore() AutoInlinerCodecOption {
 
 // WithCircRefHandle supports circular fields by patching runtime type
 // metadata. It enables ABI patching for the whole process the first time it
-// is used.
+// is used, so create codecs that use it at program start, before any other
+// codec is in use.
 //
 // This relies on Go runtime internals and may break with new Go releases.
 func WithCircRefHandle() AutoInlinerCodecOption {

@@ -135,9 +135,11 @@ type (
 		Required []string
 	}
 
-	// OneOf, AnyOf and AllOf list the schemas combined by a Combinator.
+	// OneOf lists schemas of which exactly one must match.
 	OneOf Items
+	// AnyOf lists schemas of which at least one must match.
 	AnyOf Items
+	// AllOf lists schemas that must all match.
 	AllOf Items
 
 	// Not holds the single condition negated by a Combinator.
@@ -183,9 +185,11 @@ type (
 	// Conditions is a list of query expressions, all of which must hold.
 	Conditions []Condition
 
-	// Int, Float and String are the value types allowed in an Enum.
-	Int    int64
-	Float  float64
+	// Int is an integer value allowed in an Enum.
+	Int int64
+	// Float is a floating-point value allowed in an Enum.
+	Float float64
+	// String is a string value allowed in an Enum.
 	String string
 )
 

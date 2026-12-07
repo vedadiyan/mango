@@ -220,7 +220,7 @@ func (w *Rewriter) structRewrite(src reflect.Type) (reflect.Type, error) {
 // Build returns the rewritten field. Fields whose bson tag includes the
 // "opaque" option are returned unchanged. Fields that refer to a struct
 // currently being rewritten are handled according to the Rewriter's
-// CircRefHndlrPolicy.
+// LoopHandlerPolicy.
 func (sf *StructField) Build() (o *reflect.StructField, err error) {
 	defer Recover(&err)
 
@@ -335,6 +335,8 @@ func isOpaque(str string) bool {
 	return slices.Contains(strings.Split(str, ",")[1:], "opaque")
 }
 
+// Recover converts a panic into an error stored in *err. Use it as
+// defer Recover(&err) in functions with a named error result.
 func Recover(err *error) {
 	if r := recover(); r != nil {
 		*err = fmt.Errorf("%v", r)

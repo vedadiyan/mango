@@ -33,10 +33,14 @@ func init() {
 }
 
 // EnableAbiPatch enables or disables runtime ABI patching, which
-// CircRefHandlrPolicyHandle requires. When enabling, it locates and validates
+// LoopHandlerPolicyHandle requires. When enabling, it locates and validates
 // the runtime's internal struct type layout and returns an error if the
 // layout is not supported by the running Go version. Patching is disabled
 // by default.
+//
+// Call EnableAbiPatch once, at program start, before any type is rewritten
+// or any codec is created. It is not safe to call while rewrites may be
+// running.
 //
 // ABI patching modifies runtime type metadata through unsafe operations and
 // depends on Go internals that may change between releases.

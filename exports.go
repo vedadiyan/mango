@@ -19,5 +19,19 @@ package mango
 import "github.com/vedadiyan/mango/internal/hack"
 
 type (
+	// Metadata attaches struct tags to a type instead of to each field that
+	// uses it. Embed Metadata in a struct with the tags on the embedded field;
+	// every field of that struct type is then encoded with those tags:
+	//
+	//	type Values struct {
+	//		mango.Metadata `bson:"values,omitempty"`
+	//		SomeKey string
+	//	}
+	//
+	//	type Document struct {
+	//		Values Values // encoded as if tagged `bson:"values,omitempty"`
+	//	}
+	//
+	// Metadata fields themselves are never encoded.
 	Metadata = hack.Metadata
 )
