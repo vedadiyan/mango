@@ -12,8 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package driver wraps the MongoDB Go driver with functional options and a
-// client-wide BSON registry.
+// Package driver wraps the MongoDB Go driver with functional options, a
+// client-wide BSON registry and typed collections.
+//
+// Database.Collection[T] returns a Collection[T] whose methods take and
+// return T. The first time a struct type T is used with a registry, an
+// AutoInlinerCodec for T is registered in that registry, so anonymous
+// struct fields of T are inlined without bson:",inline" tags.
 package driver
 
 import (
@@ -88,11 +93,14 @@ type (
 	// DatabaseOptions configures a Database.
 	DatabaseOptions struct {
 		*options.DatabaseOptionsBuilder
+		registry *bson.Registry
 	}
 
-	// Database is a handle to a MongoDB database.
+	// Database is a handle to a MongoDB database. It is safe for
+	// concurrent use.
 	Database struct {
 		database *mongo.Database
+		registry *bson.Registry
 	}
 
 	// ClientOption configures a Client.
@@ -104,7 +112,8 @@ type (
 
 // Connect creates a client for the deployment at the connection string url.
 // Options are applied after the connection string, so they override it.
-// Unless WithClientRegistry is used, the client gets a new BSON registry.
+// Unless WithClientRegistry is used with a non-nil registry, the client
+// gets a new BSON registry.
 //
 // Like the driver's Connect, it does not check that the deployment is
 // reachable.
@@ -116,6 +125,9 @@ func Connect(url string, opts ...ClientOption) (*Client, error) {
 
 	for _, opt := range opts {
 		opt(clientOptions)
+	}
+	if clientOptions.Registry == nil {
+		clientOptions.Registry = bson.NewRegistry()
 	}
 	client, err := mongo.Connect(clientOptions.ClientOptions)
 	if err != nil {
@@ -131,13 +143,56 @@ func (c *Client) Disconnect(ctx context.Context) error {
 	return c.client.Disconnect(ctx)
 }
 
+// Ping sends a ping to the deployment to check that it is reachable.
+func (c *Client) Ping(ctx context.Context) error {
+	return c.client.Ping(ctx, nil)
+}
+
+// Registry returns the client's BSON registry.
+func (c *Client) Registry() *Registry {
+	return c.registry
+}
+
+// Unwrap returns the underlying driver client.
+func (c *Client) Unwrap() *mongo.Client {
+	return c.client
+}
+
 // Database returns a handle to the named database, configured by opts.
+// The database uses the client's registry unless WithDatabaseRegistry is
+// used.
 func (c *Client) Database(name string, opts ...DatabaseOption) *Database {
-	databaseOptions := &DatabaseOptions{&options.DatabaseOptionsBuilder{}}
+	databaseOptions := &DatabaseOptions{&options.DatabaseOptionsBuilder{}, c.registry}
 	for _, opt := range opts {
 		opt(databaseOptions)
 	}
-	return &Database{c.client.Database(name, databaseOptions.DatabaseOptionsBuilder)}
+	if databaseOptions.registry == nil {
+		databaseOptions.registry = c.registry
+	}
+	return &Database{
+		database: c.client.Database(name, databaseOptions.DatabaseOptionsBuilder),
+		registry: databaseOptions.registry,
+	}
+}
+
+// Name returns the name of the database.
+func (d *Database) Name() string {
+	return d.database.Name()
+}
+
+// Registry returns the database's BSON registry.
+func (d *Database) Registry() *Registry {
+	return d.registry
+}
+
+// Drop drops the database on the server.
+func (d *Database) Drop(ctx context.Context) error {
+	return d.database.Drop(ctx)
+}
+
+// Unwrap returns the underlying driver database.
+func (d *Database) Unwrap() *mongo.Database {
+	return d.database
 }
 
 // WithClientAppName sets the client's AppName option.
@@ -462,9 +517,11 @@ func WithDatabaseBSONOptions(v *BSONOptions) DatabaseOption {
 	}
 }
 
-// WithDatabaseRegistry sets the database's Registry option.
+// WithDatabaseRegistry sets the database's Registry option. Codecs for
+// typed collections of the database are registered in v.
 func WithDatabaseRegistry(v *Registry) DatabaseOption {
 	return func(o *DatabaseOptions) {
 		o.SetRegistry(v)
+		o.registry = v
 	}
 }
