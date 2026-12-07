@@ -173,7 +173,7 @@ var (
 
 	specialCharRegex = regexp.MustCompile(`^[^\w_]|^[\d]|([^\w])`)
 
-	specialCharRegexAllowWhiteSpace = regexp.MustCompile(`^[^\w_]|^[\d]|([^\w\s])`)
+	unquote = regexp.MustCompile(`[\"]|[\\"]`)
 )
 
 // TemplateFunctions returns the functions available to the code generation
@@ -339,23 +339,31 @@ func ToGoTypeModel(in codegen.TypedParam, parents []string, forceOptional bool) 
 			enumType := flaten([]string{"$", constructedTypeName})
 			out[enumType] = make(map[string][2]string)
 
-			// Enum parsing is buggy
-			// TO FIX
 			typ := EmptyString
-			for _, value := range explicitEnum {
+			for i, value := range explicitEnum {
 				if typ == EmptyString {
 					typ = fmt.Sprintf("%T", value)
 				}
 				switch t := value.(type) {
 				case string:
 					{
-						enumValue := fmt.Sprintf(`"%s"`, specialCharRegexAllowWhiteSpace.ReplaceAllString(t, " "))
-						out[enumType][strcase.ToScreamingSnake(flaten([]string{constructedTypeName, "_", specialCharRegex.ReplaceAllString(t, "")}))] = [2]string{enumValue}
+						enumValue := fmt.Sprintf(`"%s"`, unquote.ReplaceAllString(t, " "))
+						enumKey := strcase.ToScreamingSnake(flaten([]string{constructedTypeName, "_", specialCharRegex.ReplaceAllString(t, " ")}))
+						if _, ok := out[enumType][enumKey]; ok {
+							out[enumType][fmt.Sprintf("%s_%d", enumKey, i)] = [2]string{enumValue}
+							continue
+						}
+						out[enumType][enumKey] = [2]string{enumValue}
 					}
 				default:
 					{
 						enumValue := fmt.Sprintf("%v", t)
-						out[enumType][strcase.ToScreamingSnake(flaten([]string{constructedTypeName, "_", specialCharRegex.ReplaceAllString(fmt.Sprintf("%v", t), "")}))] = [2]string{enumValue}
+						enumKey := strcase.ToScreamingSnake(flaten([]string{constructedTypeName, "_", specialCharRegex.ReplaceAllString(fmt.Sprintf("%v", t), " ")}))
+						if _, ok := out[enumType][enumKey]; ok {
+							out[enumType][fmt.Sprintf("%s_%d", enumKey, i)] = [2]string{enumValue}
+							continue
+						}
+						out[enumType][enumKey] = [2]string{enumValue}
 					}
 				}
 			}
@@ -503,7 +511,7 @@ func ToGoCombinatorType(explicitKey string, value codegen.TypedParam, parents []
 	identKey := MakePascalCase(explicitKey)
 	isDynamicIdent := false
 	if strings.TrimSpace(identKey) == EmptyString {
-		identKey = strings.ReplaceAll(uuid.NewString(), "-", "")
+		identKey = "Annonymous"
 		isDynamicIdent = true
 	}
 

@@ -103,7 +103,15 @@ func ToMongoValidationSchema(in *BsonSchemaModel) (string, error) {
 	val := any(in)
 
 	if in.Conditions != nil {
-		val = map[string][]any{"$and": {in, in.Conditions}}
+		conditionalMap := map[string]any{
+			"$jsonSchema": in,
+		}
+		for _, i := range in.Conditions {
+			for key, value := range i {
+				conditionalMap[key] = value
+			}
+		}
+		val = conditionalMap
 	}
 
 	out, err := json.MarshalIndent(val, "", "\t")

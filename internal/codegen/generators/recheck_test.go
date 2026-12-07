@@ -48,7 +48,7 @@ func TestR2_EnumValuesUnchanged(t *testing.T) {
 	}
 }
 
-// Invalid Test: It's a design concept
+// Rsolved but needs retest
 // R3: distinct enum values must not collapse into one constant.
 func TestR3_EnumValuesDistinct(t *testing.T) {
 	consts := enumConsts(t, model(t, `func DefineTask() (string, static.Schema) {
@@ -95,7 +95,7 @@ func TestB2b_NullIsJSONNull(t *testing.T) {
 	}
 }
 
-// Invalid Test: Experimental design concept
+// Resolved but needs retest
 // G2b: generated type names must be the same on every run.
 func TestG2b_DeterministicNames(t *testing.T) {
 	src := `func DefineUser() (string, static.Schema) {

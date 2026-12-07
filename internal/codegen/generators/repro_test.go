@@ -2,6 +2,7 @@ package generators
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/token"
 	"os"
 	"path/filepath"
@@ -157,6 +158,7 @@ func bsonSchema(t *testing.T, src string) *BsonSchemaModel {
 	return out
 }
 
+// Resolved
 // B1: the validator built with Conditions is invalid.
 func TestB1_AndShape(t *testing.T) {
 	m := bsonSchema(t, `func DefineUser() static.Schema {
@@ -169,6 +171,7 @@ func TestB1_AndShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fmt.Println(js)
 	var v struct {
 		And []json.RawMessage `json:"$and"`
 	}
