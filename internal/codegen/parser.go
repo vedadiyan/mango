@@ -22,7 +22,6 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"maps"
 	"regexp"
 	"strconv"
 )
@@ -874,34 +873,87 @@ func (r RawSchema) GetObjectName() (*string, error) {
 	return r.LookupCast[string]("ObjectName")
 }
 
-// parseCondition converts a list of condition literals to plain maps.
+// parseCondition converts a list of condition literals into one query
+// document. Operator documents for the same field are merged, so
+// {"age": {"$gte": 18}} and {"age": {"$lt": 65}} become
+// {"age": {"$gte": 18, "$lt": 65}}.
 func parseCondition(rawSchema []any) (map[string]any, error) {
 	values := make(map[string]any)
-	for _, value := range rawSchema {
-		typedParam, err := Cast[TypedParam](value)
+	for _, item := range rawSchema {
+		v, err := plainValue(item)
 		if err != nil {
 			return nil, err
 		}
-		if typedParam == nil {
-			continue
+		cond, ok := v.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("condition must be a document, got %T", v)
 		}
-		res, err := typedParam.getConditions()
-		if err != nil {
-			return nil, err
-		}
-		for _, val := range res {
-			for key, value := range val {
-				innerValues := make(map[string]any)
-				for _, v := range value.([]map[string]any) {
-					maps.Copy(innerValues, v)
-				}
-				values[key] = innerValues
+		for key, val := range cond {
+			existing, seen := values[key]
+			if !seen {
+				values[key] = val
+				continue
 			}
-
+			a, aok := existing.(map[string]any)
+			b, bok := val.(map[string]any)
+			if !aok || !bok || !isOperatorDoc(a) || !isOperatorDoc(b) {
+				return nil, fmt.Errorf("conflicting conditions for %q", key)
+			}
+			for op, x := range b {
+				if _, dup := a[op]; dup {
+					return nil, fmt.Errorf("duplicate %s condition for %q", op, key)
+				}
+				a[op] = x
+			}
 		}
 	}
-
 	return values, nil
+}
+
+// plainValue converts a parsed value into plain Go values for a query
+// condition: documents become maps and lists become []any.
+func plainValue(v any) (any, error) {
+	switch t := v.(type) {
+	case TypedParam:
+		return plainValue(t.Value)
+	case *TypedParam:
+		if t == nil {
+			return nil, nil
+		}
+		return plainValue(t.Value)
+	case RawSchema:
+		out := make(map[string]any, len(t))
+		for k, x := range t {
+			pv, err := plainValue(x)
+			if err != nil {
+				return nil, err
+			}
+			out[k] = pv
+		}
+		return out, nil
+	case []any:
+		out := make([]any, len(t))
+		for i, x := range t {
+			pv, err := plainValue(x)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = pv
+		}
+		return out, nil
+	default:
+		return t, nil
+	}
+}
+
+// isOperatorDoc reports whether every key of m is a query operator ($...).
+func isOperatorDoc(m map[string]any) bool {
+	for k := range m {
+		if len(k) == 0 || k[0] != '$' {
+			return false
+		}
+	}
+	return len(m) > 0
 }
 
 // getConditions converts r to a plain map, converting nested schemas recursively.
