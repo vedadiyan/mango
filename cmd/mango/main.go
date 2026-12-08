@@ -55,7 +55,6 @@ import (
 	"go/token"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -158,12 +157,7 @@ func generateFile(cfg *config, file string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", schema.Name, err)
 		}
-		goFilePath := fmt.Sprintf("%s.autogen.go", base)
-		if err := os.WriteFile(goFilePath, source, 0o644); err != nil {
-			return err
-		}
-
-		if err := exec.Command("gofmt", "-w", goFilePath).Run(); err != nil {
+		if err := os.WriteFile(base+".autogen.go", source, 0o644); err != nil {
 			return err
 		}
 
@@ -174,15 +168,9 @@ func generateFile(cfg *config, file string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", schema.Name, err)
 		}
-		schemaFilePath := fmt.Sprintf("%s.schema.autogen.go", base)
-		if err := os.WriteFile(schemaFilePath, source, 0o644); err != nil {
+		if err := os.WriteFile(base+".validator.autogen.go", source, 0o644); err != nil {
 			return err
 		}
-
-		if err := exec.Command("gofmt", "-w", schemaFilePath).Run(); err != nil {
-			return err
-		}
-
 	}
 	return nil
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/iancoleman/strcase"
 	"github.com/vedadiyan/mango/internal/codegen"
 	"github.com/vedadiyan/mango/static"
+	"golang.org/x/tools/imports"
 )
 
 type (
@@ -229,16 +230,20 @@ func GoGenSource(packageName string, types Types) ([]byte, error) {
 		return nil, err
 	}
 	var buffer bytes.Buffer
-	imports := []string{
+	importList := []string{
 		"fmt",
 		"github.com/vedadiyan/mango/tools",
 		"go.mongodb.org/mongo-driver/v2/bson",
 		"go.mongodb.org/mongo-driver/v2/x/bsonx/bsoncore",
 	}
-	if err := tmpl.Execute(&buffer, &GoGenModel{packageName, imports, types}); err != nil {
+	if err := tmpl.Execute(&buffer, &GoGenModel{packageName, importList, types}); err != nil {
 		return nil, err
 	}
 	out, err := format.Source(buffer.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("formatting generated code: %w", err)
+	}
+	out, err = imports.Process("", out, nil)
 	if err != nil {
 		return nil, fmt.Errorf("formatting generated code: %w", err)
 	}
