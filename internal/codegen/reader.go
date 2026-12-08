@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"go/types"
 	"strconv"
 	"strings"
 
@@ -90,15 +91,31 @@ func GetSchemas(ParserContext *ParserContext) ([]Schema, error) {
 
 		// With two results, the first is the schema name.
 		if len(returnStatement.Results) == 2 {
-			val, ok := returnStatement.Results[0].(*ast.BasicLit)
-			if !ok {
-				return nil, fmt.Errorf("expected `BasicLit` but found `%T`", returnStatement.Results[0])
+			switch val := returnStatement.Results[0].(type) {
+			case *ast.BasicLit:
+				{
+					if val.Kind != token.STRING {
+						return nil, fmt.Errorf("expected `string` but found `%s`", val.Kind)
+					}
+					name = val.Value
+					definition = returnStatement.Results[1]
+				}
+			case *ast.Ident:
+				{
+					ident := ParserContext.Info.Uses[val]
+					constant, ok := ident.(*types.Const)
+					if !ok {
+						return nil, fmt.Errorf("expected `Const` but found `%T`", returnStatement.Results[0])
+					}
+					name = constant.Val().ExactString()
+					definition = returnStatement.Results[1]
+				}
+			default:
+				{
+					return nil, fmt.Errorf("expected `BasicLit` or `Ident` but found `%T`", returnStatement.Results[0])
+				}
 			}
-			if val.Kind != token.STRING {
-				return nil, fmt.Errorf("expected `string` but found `%s`", val.Kind)
-			}
-			name = val.Value
-			definition = returnStatement.Results[1]
+
 		}
 
 		compositLit, ok := definition.(*ast.CompositeLit)
