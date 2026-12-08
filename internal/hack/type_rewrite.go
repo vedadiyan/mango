@@ -71,7 +71,7 @@ var (
 	metadataType = reflect.TypeFor[Metadata]()
 	typeCache    = make(map[reflect.Type]map[LoopHandlerPolicy]reflect.Type) // guarded by mut
 	nilType      = reflect.TypeFor[unsafe.Pointer]()                         // placeholder for circular fields
-	mut          sync.Mutex
+	sharedMut    sync.Mutex
 )
 
 // Rewrite returns a dynamically constructed equivalent of src in which
@@ -81,8 +81,8 @@ var (
 func Rewrite(src reflect.Type, crhp LoopHandlerPolicy) (o reflect.Type, err error) {
 	defer Recover(&err)
 
-	mut.Lock()
-	defer mut.Unlock()
+	sharedMut.Lock()
+	defer sharedMut.Unlock()
 	value, ok := typeCache[src]
 	if !ok {
 		value = make(map[LoopHandlerPolicy]reflect.Type)
