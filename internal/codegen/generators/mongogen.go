@@ -339,7 +339,10 @@ func ToBsonSchema(in codegen.TypedParam, opts ...BsonSchemaGenerationOption) (*B
 					out.Enum = append(out.Enum, nil)
 				}
 			}
-			for key, value := range properties {
+			// Visit properties in key order so the required list, and so the
+			// generated validator, is the same on every run.
+			for _, key := range slices.Sorted(maps.Keys(properties)) {
+				value := properties[key]
 				bsonSchema, err := ToBsonSchema(value, WithNullableItems(allowNull))
 				if err != nil {
 					return nil, err

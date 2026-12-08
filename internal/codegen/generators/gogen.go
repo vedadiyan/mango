@@ -16,19 +16,17 @@ package generators
 
 import (
 	"bytes"
-	"context"
 	_ "embed"
 	"fmt"
+	"go/format"
 	"maps"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"text/template"
-	"time"
 
-	"github.com/google/uuid"
 	"github.com/iancoleman/strcase"
 	"github.com/vedadiyan/mango/internal/codegen"
 	"github.com/vedadiyan/mango/static"
@@ -223,15 +221,12 @@ func TemplateFunctions() template.FuncMap {
 	}
 }
 
-// GoGenRender renders types as Go source in package packageName, writes it
-// to fileName.autogen.go and formats it with gofmt run in dir. It panics on
-// failure.
-func GoGenRender(dir string, fileName string, packageName string, types Types) {
-	tmpl := template.New(uuid.New().String())
-	tmpl.Funcs(TemplateFunctions())
-	tmpl, err := tmpl.Parse(goGenTemplate)
+// GoGenSource renders types as gofmt-formatted Go source in package
+// packageName.
+func GoGenSource(packageName string, types Types) ([]byte, error) {
+	tmpl, err := template.New("gogen").Funcs(TemplateFunctions()).Parse(goGenTemplate)
 	if err != nil {
-		panic(err)
+		return nil, err
 	}
 	var buffer bytes.Buffer
 	imports := []string{
@@ -241,11 +236,23 @@ func GoGenRender(dir string, fileName string, packageName string, types Types) {
 		"go.mongodb.org/mongo-driver/v2/x/bsonx/bsoncore",
 	}
 	if err := tmpl.Execute(&buffer, &GoGenModel{packageName, imports, types}); err != nil {
+		return nil, err
+	}
+	out, err := format.Source(buffer.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("formatting generated code: %w", err)
+	}
+	return out, nil
+}
+
+// GoGenRender renders types as Go source in package packageName and writes
+// it to fileName.autogen.go in dir. It panics on failure.
+func GoGenRender(dir string, fileName string, packageName string, types Types) {
+	out, err := GoGenSource(packageName, types)
+	if err != nil {
 		panic(err)
 	}
-	dest := fmt.Sprintf("%s/%s.autogen.go", dir, fileName)
-	os.WriteFile(dest, buffer.Bytes(), os.ModePerm)
-	if err := Exec("gofmt", dir, "-w", dest); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, fileName+".autogen.go"), out, 0o644); err != nil {
 		panic(err)
 	}
 }
@@ -798,26 +805,4 @@ func SplitInTwo(re *regexp.Regexp, s string) []string {
 	strings = append(strings, s[finalMatch[0]-1:])
 
 	return strings
-}
-
-// Exec runs the command name with args in dir, with a one-minute timeout.
-// On failure, the error includes the command's standard error.
-func Exec(name string, dir string, args ...string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return fmt.Errorf("command execution timeout: %s", name)
-		}
-		return fmt.Errorf("command %q failed: %w\nstderr: %s", name, err, stderr.String())
-	}
-
-	return nil
 }

@@ -9,8 +9,8 @@ once, as Go code, and Mango generates both the Go types you program against
 and the `$jsonSchema` validator MongoDB enforces, so the two cannot drift
 apart.
 
-> **Status: alpha.** APIs may change between releases. Code generation is
-> currently exposed through internal packages; a command-line tool is planned.
+> **Status: alpha.** APIs may change between releases. Code generation runs
+> through the `mango` command, usually from `go generate`.
 > See [Project status](#project-status).
 
 ## Table of contents
@@ -142,11 +142,60 @@ type UserNameSpecs struct {
 }
 ```
 
-Generation currently runs through the internal `codegen` and
-`codegen/generators` packages (`codegen.Parse`, `codegen.GetSchemas`,
-`generators.ToBsonSchema`, `generators.ToMongoValidationSchema`,
-`generators.ToGoTypeModel` and `generators.GoGenRender`). A command-line tool
-is planned.
+#### Running the generator
+
+Add a `go:generate` directive to the file that declares the schemas:
+
+```go
+package schemas
+
+import "github.com/vedadiyan/mango/static"
+
+//go:generate go run github.com/vedadiyan/mango/cmd/mango
+
+func DefineUser() (string, static.Schema) { /* ... */ }
+```
+
+or register `mango` as a tool once and use `go tool`:
+
+```sh
+go get -tool github.com/vedadiyan/mango/cmd/mango
+```
+
+```go
+//go:generate go tool mango
+```
+
+Then run `go generate ./...`. For each schema in the file, `mango` writes
+next to it:
+
+| File | Contents |
+|---|---|
+| `user.autogen.go` | The Go types, setters, getters and field structs. |
+| `user.validator.autogen.go` | `const UserJSONSchema`, the validator as JSON. |
+
+File names are the snake_case schema names. Output is deterministic, so
+regenerating unchanged schemas leaves the files unchanged.
+
+| Flag | Default | Effect |
+|---|---|---|
+| `-out dir` | the schema file's directory | Where to write generated files. |
+| `-package name` | `$GOPACKAGE`, else the schema file's package | Package of the generated code. |
+| `-validator` | `true` | Generate the validator constants. |
+| `-nullable-items` | `false` | Make validators also accept null array items. |
+
+Without file arguments `mango` reads `$GOFILE`, which `go generate` sets;
+`mango [flags] file ...` works outside `go generate` too. Use the validator
+when creating the collection:
+
+```go
+var validator bson.M
+if err := bson.UnmarshalExtJSON([]byte(schemas.UserJSONSchema), false, &validator); err != nil {
+	log.Fatal(err)
+}
+err := db.Unwrap().CreateCollection(ctx, "users",
+	options.CreateCollection().SetValidator(validator))
+```
 
 ### 3. Build documents and queries
 
@@ -297,7 +346,7 @@ With typed collections, use `driver.WithCollectionCircRefPolicy` with
 
 Mango is in alpha. Known limitations:
 
-- Code generation has no public API or command-line tool yet.
+- Code generation has no Go API; use the `mango` command.
 - A schema must be in a single file; it cannot reference constants from
   other files in its package.
 - A package that declares schemas should not contain other exported
@@ -311,6 +360,7 @@ Mango is in alpha. Known limitations:
 
 | Path | Contents |
 |---|---|
+| `cmd/mango/` | The code generator command, for use with `go generate`. |
 | `static/` | The schema DSL. |
 | `codec/` | The auto-inlining BSON codec. |
 | `driver/` | A thin wrapper around the MongoDB driver with typed collections. |
