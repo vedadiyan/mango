@@ -199,6 +199,6 @@ func validatorSource(pkg string, schema codegen.Schema) ([]byte, error) {
 	fmt.Fprintf(&buffer, "package %s\n\n", pkg)
 	fmt.Fprintf(&buffer, "// %sJSONSchema is the MongoDB validator of the %s schema, for use as\n", schema.Name, schema.Name)
 	fmt.Fprintf(&buffer, "// the validator option of a collection.\n")
-	fmt.Fprintf(&buffer, "const %sJSONSchema = %s\n", schema.Name, literal)
+	fmt.Fprintf(&buffer, "const %s_JSON_SCHEMA = %s\n", strcase.ToScreamingSnake(schema.Name), literal)
 	return format.Source(buffer.Bytes())
 }

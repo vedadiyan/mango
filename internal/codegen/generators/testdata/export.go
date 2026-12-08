@@ -4,8 +4,10 @@ import (
 	"github.com/vedadiyan/mango/static"
 )
 
-func DefineExport() static.Schema {
-	return static.Schema{
+const TestName = "Test"
+
+func DefineExport() (string, static.Schema) {
+	return TestName, static.Schema{
 		Title:       "Test Title",
 		Description: "Test Description",
 		Properties: static.Properties{
