@@ -157,7 +157,7 @@ func generateFile(cfg *config, file string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", schema.Name, err)
 		}
-		if err := os.WriteFile(base+".autogen.go", source, 0o644); err != nil {
+		if err := os.WriteFile(fmt.Sprintf("%s.autogen.go", base), source, 0o644); err != nil {
 			return err
 		}
 
@@ -168,7 +168,7 @@ func generateFile(cfg *config, file string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", schema.Name, err)
 		}
-		if err := os.WriteFile(base+".validator.autogen.go", source, 0o644); err != nil {
+		if err := os.WriteFile(fmt.Sprintf("%s.schema.autogen.go", base), source, 0o644); err != nil {
 			return err
 		}
 	}
