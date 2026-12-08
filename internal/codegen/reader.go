@@ -20,6 +20,8 @@ import (
 	"go/token"
 	"strconv"
 	"strings"
+
+	"github.com/iancoleman/strcase"
 )
 
 const (
@@ -118,7 +120,7 @@ func GetSchemas(ParserContext *ParserContext) ([]Schema, error) {
 		if err == nil {
 			name = val
 		}
-		out = append(out, Schema{ident.Pkg().Name(), name, mapperValue})
+		out = append(out, Schema{ident.Pkg().Name(), strcase.ToCamel(name), mapperValue})
 	}
 
 	return out, nil
