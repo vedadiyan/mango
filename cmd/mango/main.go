@@ -44,7 +44,6 @@
 //	-out dir         write generated files to dir instead of next to each file
 //	-package name    package name of the generated code
 //	-validator       generate validator constants (default true)
-//	-nullable-items  make validators also accept null array items
 package main
 
 import (
@@ -66,11 +65,10 @@ import (
 )
 
 type config struct {
-	out           string
-	pkg           string
-	validator     bool
-	nullableItems bool
-	files         []string
+	out       string
+	pkg       string
+	validator bool
+	files     []string
 }
 
 func main() {
@@ -106,7 +104,6 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (*c
 	fs.StringVar(&cfg.out, "out", "", "write generated files to `dir` instead of next to each file")
 	fs.StringVar(&cfg.pkg, "package", getenv("GOPACKAGE"), "package `name` of the generated code")
 	fs.BoolVar(&cfg.validator, "validator", true, "generate validator constants")
-	fs.BoolVar(&cfg.nullableItems, "nullable-items", false, "make validators also accept null array items")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -167,7 +164,7 @@ func generateFile(cfg *config, file string) error {
 		if !cfg.validator {
 			continue
 		}
-		source, err = validatorSource(pkg, schema, cfg.nullableItems)
+		source, err = validatorSource(pkg, schema)
 		if err != nil {
 			return fmt.Errorf("%s: %w", schema.Name, err)
 		}
@@ -180,8 +177,8 @@ func generateFile(cfg *config, file string) error {
 
 // validatorSource returns Go source declaring the MongoDB validator of
 // schema as the constant <Name>JSONSchema.
-func validatorSource(pkg string, schema codegen.Schema, nullableItems bool) ([]byte, error) {
-	model, err := generators.ToBsonSchema(schema.TypedParam, generators.WithNullableItems(nullableItems))
+func validatorSource(pkg string, schema codegen.Schema) ([]byte, error) {
+	model, err := generators.ToBsonSchema(schema.TypedParam)
 	if err != nil {
 		return nil, err
 	}
