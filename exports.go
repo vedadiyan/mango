@@ -14,7 +14,7 @@
 
 // Package mango provides schema-driven code generation and BSON encoding
 // for MongoDB.
-package main
+package mango
 
 import "github.com/vedadiyan/mango/internal/hack"
 
