@@ -735,7 +735,8 @@ func WithOpaque(goTypeName string) GoTagOption {
 	}
 }
 
-// GetTags returns a bson struct tag for the field explicitName.
+// GetTags returns the bson and json struct tags for the field explicitName.
+// Both use the same name, except that "_id" becomes "id" in JSON.
 func GetTags(explicitName string, opts ...GoTagOption) string {
 	tags := make([]string, 0)
 	tags = append(tags, explicitName)
@@ -744,7 +745,16 @@ func GetTags(explicitName string, opts ...GoTagOption) string {
 		opt(&tags)
 	}
 
-	return fmt.Sprintf("`bson:\"%s\"`", strings.Join(tags, ","))
+	jsonTags := []string{explicitName}
+	if explicitName == "_id" {
+		jsonTags[0] = "id"
+	}
+	// The other options only have a meaning for BSON.
+	if slices.Contains(tags[1:], "omitempty") {
+		jsonTags = append(jsonTags, "omitempty")
+	}
+
+	return fmt.Sprintf("`bson:\"%s\" json:\"%s\"`", strings.Join(tags, ","), strings.Join(jsonTags, ","))
 }
 
 // deepCopy merges src into dest. Fields of a type present in both are
