@@ -48,15 +48,30 @@ import (
 
 
 		{{- if hasPrefix (index $specs 0) "$" }} 
+			{{ $enumType := (trimPrefix (index $specs 0) "$") }}
+			{{ $enumName := (trimPrefix $enumType "*") }}
+
 			type {{ $type }}{{ $fieldName }}Specs struct {
-				{{ $fieldName }}  {{ trimPrefix (index $specs 0) "$" }}  {{ index $specs 1 }}
+				{{ $fieldName }}  {{ $enumType }}  {{ index $specs 1 }}
 			}
 
 			var _{{ $type }}{{ $fieldName }}Name = tools.FieldName[{{ $type }}{{ $fieldName }}Specs]()
 
-			func {{ $type }}{{ $fieldName }}Name() string { 
-				return _{{ $type }}{{ $fieldName }}Name
-			}
+			{{ template "functions" (
+				dict 
+					"Field" 		$enumType
+					"Name" 			(printf "%s%s" $type $fieldName)
+					"SimpleName"	$fieldName
+					"Specs" 		$specs 
+					"Type" 			$type 
+					"IsBsonType" 	false
+					"EnumBase" 		(index (index (index $.Fields (printf "$%s" $enumName)) "$type") 0)
+				) 
+			}}
+
+			// +--------------------------------------------------+
+			// |    End Field Definition For: {{ $fieldName }}
+			// +--------------------------------------------------+
 			
 			{{ continue }}
 		{{- end }}
@@ -88,7 +103,7 @@ import (
 
 			{{ template "functions" (
 				dict 
-					"Field" 		(index $specs 0)  
+					"Field" 		(elementType (index $specs 0))  
 					"Name" 			$name
 					"SimpleName"	$fieldName
 					"Specs" 		$specs 
@@ -181,6 +196,14 @@ import (
 					case {{ .Field }}: {
 						return t, nil
 					}
+					{{- if .EnumBase }}
+					{{- range $baseType := (enumBaseTypes .EnumBase) }}
+					case {{ $baseType }}: {
+						out := {{ $indirectType }}(t)
+						return {{- if eq $isPointer true }} &out {{- else }} out {{- end }}, nil
+					}
+					{{- end }}
+					{{- end }}
 					{{- if eq .IsBsonType true }}
 					case bson.D: {
 						return {{ .Field }}(t), nil

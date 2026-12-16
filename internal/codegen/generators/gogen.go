@@ -184,10 +184,12 @@ var (
 // TemplateFunctions returns the functions available to the code generation
 // template:
 //
+//   - enumBaseTypes: returns the Go types that a decoded enum value may have.
 //   - hasPrefix, trimPrefix: wrappers for strings.HasPrefix and TrimPrefix.
 //   - genericType: replaces a non-system element type with T, keeping any
 //     pointer and slice prefix (for example, []*Foo becomes []*T).
 //   - arraySymbol: returns the pointer and slice prefix of a type.
+//   - elementType: returns a type without its slice prefix.
 //   - dict: builds a map from alternating keys and values.
 func TemplateFunctions() template.FuncMap {
 	splitPattern := regexp.MustCompile(`([\*\[\]]*)`)
@@ -212,12 +214,23 @@ func TemplateFunctions() template.FuncMap {
 		"arraySymbol": func(in string) string {
 			return arrayPattern.FindString(in)
 		},
+		"elementType": func(in string) string {
+			return strings.TrimPrefix(in, arrayPattern.FindString(in))
+		},
 		"dict": func(values ...any) map[string]any {
 			result := make(map[string]any)
 			for i := 0; i < len(values); i += 2 {
 				result[values[i].(string)] = values[i+1]
 			}
 			return result
+		},
+		"enumBaseTypes": func(in string) []string {
+			// Numbers may come back from BSON with another type than the one
+			// the enum was declared with.
+			if in == StringType {
+				return []string{StringType}
+			}
+			return []string{IntType, Int32Type, Int64Type, Float64Type}
 		},
 	}
 }
