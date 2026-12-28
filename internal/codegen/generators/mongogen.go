@@ -24,18 +24,6 @@ import (
 )
 
 type (
-	// Index describes the index options for a field.
-	Index struct {
-		// Order is 1 for an ascending and -1 for a descending index.
-		Order *int
-		// Unique rejects documents with a value that already exists.
-		Unique *bool
-		// Sparse leaves out documents without the field.
-		Sparse *bool
-		// Background builds the index without blocking other operations.
-		Background *bool
-	}
-
 	// BsonSchemaModel is a MongoDB $jsonSchema document. Unset fields are
 	// omitted from the JSON output.
 	BsonSchemaModel struct {
@@ -101,13 +89,10 @@ type (
 		// Not is a schema that must not match.
 		Not *BsonSchemaModel `json:"not,omitempty"`
 
-		// index holds the index options, which are not part of the schema.
-		index Index
-
 		// Conditions are query conditions that must hold in addition to the
 		// schema. They are not part of the JSON Schema itself; see
 		// ToMongoValidationSchema.
-		Conditions map[string]any `json:"-"`
+		Conditions []any `json:"-"`
 	}
 
 	// BsonSchemaGenerationOptions configures ToBsonSchema.
@@ -128,8 +113,8 @@ func WithNullableItems(b bool) BsonSchemaGenerationOption {
 }
 
 // ToMongoValidationSchema returns in as indented JSON for use as a MongoDB
-// collection validator. The schema is stored under $jsonSchema, next to the
-// Conditions of in, all of which documents must satisfy.
+// collection validator. The schema is stored under $jsonSchema, and the
+// Conditions of in, if any, under $and. Documents must satisfy all of them.
 func ToMongoValidationSchema(in *BsonSchemaModel) (string, error) {
 	if in == nil {
 		return "", fmt.Errorf("input is nil")
@@ -138,7 +123,9 @@ func ToMongoValidationSchema(in *BsonSchemaModel) (string, error) {
 	validator := map[string]any{
 		"$jsonSchema": in,
 	}
-	maps.Copy(validator, in.Conditions)
+	if len(in.Conditions) > 0 {
+		validator["$and"] = in.Conditions
+	}
 
 	out, err := json.MarshalIndent(validator, "", "\t")
 	if err != nil {

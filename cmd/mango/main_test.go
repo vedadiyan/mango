@@ -79,7 +79,7 @@ func TestRun_GoGenerate(t *testing.T) {
 	}
 
 	for _, name := range []string{"user", "audit_log"} {
-		for _, suffix := range []string{".autogen.go", ".schema.autogen.go"} {
+		for _, suffix := range []string{".autogen.go", ".schema.autogen.go", ".index.autogen.go"} {
 			path := filepath.Join(out, name+suffix)
 			file := parseGenerated(t, path)
 			if file.Name.Name != "models" {
@@ -221,17 +221,24 @@ func TestRun_Errors(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(blocked, "user.schema.autogen.go"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	blockedIndexes := t.TempDir()
+	if err := os.Mkdir(filepath.Join(blockedIndexes, "user.index.autogen.go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	user := filepath.Join("testdata", "user.go")
 
 	cases := map[string][]string{
-		"unknown flag":      {"-unknown"},
-		"missing file":      {filepath.Join(dir, "missing.go")},
-		"invalid schema":    {write("variable.go", "var n = 1\n\nfunc DefineX() static.Schema { return static.Schema{Conditions: static.Conditions{{\"a\": n}}} }")},
-		"invalid name":      {write("name.go", "func DefineX() (string, static.Schema) { return \"1x\", static.Schema{} }")},
-		"no type":           {write("type.go", "func DefineX() static.Schema { return static.Schema{Properties: static.Properties{\"a\": static.Scalar{}}} }")},
-		"invalid package":   {"-package", "no name", user},
-		"missing directory": {"-out", filepath.Join(dir, "missing"), user},
-		"blocked validator": {"-out", blocked, user},
+		"unknown flag":        {"-unknown"},
+		"missing file":        {filepath.Join(dir, "missing.go")},
+		"invalid schema":      {write("variable.go", "var n = 1\n\nfunc DefineX() static.Schema { return static.Schema{Conditions: static.Conditions{{\"a\": n}}} }")},
+		"invalid name":        {write("name.go", "func DefineX() (string, static.Schema) { return \"1x\", static.Schema{} }")},
+		"no type":             {write("type.go", "func DefineX() static.Schema { return static.Schema{Properties: static.Properties{\"a\": static.Scalar{}}} }")},
+		"unknown index key":   {write("index.go", "func DefineX() static.Schema { return static.Schema{Indexes: static.Indexes{{Keys: static.Keys{{Field: \"a\"}}}}} }")},
+		"function name taken": {write("taken.go", "func DefineX() static.Schema { return static.Schema{Properties: static.Properties{\"indexes\": static.Composite{}}} }")},
+		"blocked indexes":     {"-out", blockedIndexes, user},
+		"invalid package":     {"-package", "no name", user},
+		"missing directory":   {"-out", filepath.Join(dir, "missing"), user},
+		"blocked validator":   {"-out", blocked, user},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -262,5 +269,22 @@ func TestRun_ValidatorWithBackquote(t *testing.T) {
 	validator := constValue(t, parseGenerated(t, filepath.Join(dir, "x.schema.autogen.go")), "X_JSON_SCHEMA")
 	if !strings.Contains(validator, "a`b") {
 		t.Fatalf("the title is lost:\n%s", validator)
+	}
+}
+
+// TestRun_FilesTurnedOff checks that -validator=false and -indexes=false each
+// leave out only their own file.
+func TestRun_FilesTurnedOff(t *testing.T) {
+	cases := map[string]string{"-validator=false": "user.schema.autogen.go", "-indexes=false": "user.index.autogen.go"}
+	for flag, missing := range cases {
+		out := t.TempDir()
+		if err := run([]string{"-out", out, flag, filepath.Join("testdata", "user.go")}, env(nil), io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{"user.autogen.go", "user.schema.autogen.go", "user.index.autogen.go"} {
+			if _, err := os.Stat(filepath.Join(out, name)); (err == nil) != (name != missing) {
+				t.Errorf("%s: %s: %v", flag, name, err)
+			}
+		}
 	}
 }

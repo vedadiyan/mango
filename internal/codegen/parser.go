@@ -524,11 +524,7 @@ func (r TypedParam) GetMultipleOf() (*float64, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A whole number, such as 5, is parsed as an integer.
-	if whole, ok := innerSchema.Lookup("MultipleOf").(int64); ok {
-		return new(float64(whole)), nil
-	}
-	return innerSchema.LookupCast[float64]("MultipleOf")
+	return innerSchema.lookupFloat("MultipleOf")
 }
 
 // GetPattern returns the schema's Pattern, or nil if it is not set.
@@ -875,9 +871,10 @@ func (r RawSchema) GetProperties() (Properties, error) {
 	return properties, nil
 }
 
-// GetConditions returns the schema's Conditions as plain maps, with nested
-// schemas converted recursively. It returns nil if Conditions is not set.
-func (r RawSchema) GetConditions() (map[string]any, error) {
+// GetConditions returns the schema's Conditions as a list of plain maps, with
+// nested schemas converted recursively. It returns nil if Conditions is not
+// set.
+func (r RawSchema) GetConditions() ([]any, error) {
 	typedParam, err := r.LookupCast[TypedParam]("Conditions")
 	if err != nil {
 		return nil, err
@@ -889,49 +886,23 @@ func (r RawSchema) GetConditions() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseCondition(items)
+	out := make([]any, len(items))
+	for i, item := range items {
+		condition, err := plainValue(item)
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := condition.(map[string]any); !ok {
+			return nil, fmt.Errorf("condition must be a document, got %T", condition)
+		}
+		out[i] = condition
+	}
+	return out, nil
 }
 
 // GetObjectName returns the schema's ObjectName, or nil if it is not set.
 func (r RawSchema) GetObjectName() (*string, error) {
 	return r.LookupCast[string]("ObjectName")
-}
-
-// parseCondition converts a list of condition literals into one query
-// document. Operator documents for the same field are merged, so
-// {"age": {"$gte": 18}} and {"age": {"$lt": 65}} become
-// {"age": {"$gte": 18, "$lt": 65}}.
-func parseCondition(rawSchema []any) (map[string]any, error) {
-	values := make(map[string]any)
-	for _, item := range rawSchema {
-		v, err := plainValue(item)
-		if err != nil {
-			return nil, err
-		}
-		cond, ok := v.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("condition must be a document, got %T", v)
-		}
-		for key, val := range cond {
-			existing, seen := values[key]
-			if !seen {
-				values[key] = val
-				continue
-			}
-			a, aok := existing.(map[string]any)
-			b, bok := val.(map[string]any)
-			if !aok || !bok || !isOperatorDoc(a) || !isOperatorDoc(b) {
-				return nil, fmt.Errorf("conflicting conditions for %q", key)
-			}
-			for op, x := range b {
-				if _, dup := a[op]; dup {
-					return nil, fmt.Errorf("duplicate %s condition for %q", op, key)
-				}
-				a[op] = x
-			}
-		}
-	}
-	return values, nil
 }
 
 // plainValue converts a parsed value into plain Go values for a query
@@ -968,16 +939,6 @@ func plainValue(v any) (any, error) {
 	default:
 		return t, nil
 	}
-}
-
-// isOperatorDoc reports whether every key of m is a query operator ($...).
-func isOperatorDoc(m map[string]any) bool {
-	for k := range m {
-		if len(k) == 0 || k[0] != '$' {
-			return false
-		}
-	}
-	return len(m) > 0
 }
 
 // GetItems returns the schema's Items: a TypedParam for a single item
@@ -1153,6 +1114,15 @@ func CopyCast[T any](v any) (T, error) {
 // LookupCast is like the LookupCast function, using r as the map.
 func (r RawSchema) LookupCast[T any](key string) (*T, error) {
 	return LookupCast[T](key, r)
+}
+
+// lookupFloat is like LookupCast for a number that can be written as a whole
+// number, such as 5, which is parsed as an integer.
+func (r RawSchema) lookupFloat(key string) (*float64, error) {
+	if whole, ok := r.Lookup(key).(int64); ok {
+		return new(float64(whole)), nil
+	}
+	return r.LookupCast[float64](key)
 }
 
 // LookupCast returns the value stored under key in mapper, asserted to type

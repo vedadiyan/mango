@@ -237,6 +237,7 @@ func TemplateFunctions() template.FuncMap {
 	splitPattern := regexp.MustCompile(`([\*\[\]]*)`)
 	arrayPattern := regexp.MustCompile(`^([\*\[\]]{2,})+`)
 	return template.FuncMap{
+		"goValue": goValue,
 		"hasPrefix": func(a, b string) bool {
 			return strings.HasPrefix(a, b)
 		},
@@ -280,18 +281,24 @@ func TemplateFunctions() template.FuncMap {
 // GoGenSource renders types as gofmt-formatted Go source in package
 // packageName.
 func GoGenSource(packageName string, types Types) ([]byte, error) {
-	tmpl, err := template.New("gogen").Funcs(TemplateFunctions()).Parse(goGenTemplate)
-	if err != nil {
-		return nil, err
-	}
-	var buffer bytes.Buffer
 	importList := []string{
 		"fmt",
 		"github.com/vedadiyan/mango/tools",
 		"go.mongodb.org/mongo-driver/v2/bson",
 		"go.mongodb.org/mongo-driver/v2/x/bsonx/bsoncore",
 	}
-	if err := tmpl.Execute(&buffer, &GoGenModel{packageName, importList, types}); err != nil {
+	return render(goGenTemplate, &GoGenModel{packageName, importList, types})
+}
+
+// render executes the template text with data and returns the result as
+// gofmt-formatted Go source without unused imports.
+func render(text string, data any) ([]byte, error) {
+	tmpl, err := template.New("gogen").Funcs(TemplateFunctions()).Parse(text)
+	if err != nil {
+		return nil, err
+	}
+	var buffer bytes.Buffer
+	if err := tmpl.Execute(&buffer, data); err != nil {
 		return nil, err
 	}
 	out, err := format.Source(buffer.Bytes())

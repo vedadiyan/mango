@@ -2,11 +2,18 @@
 
 ## Unreleased
 
+### Added
+
+- `mango` generates a function such as `UserIndexes` with the indexes of a schema, in `user.index.autogen.go`. Indexes are declared with `Index` on a field, also of enums, or with `Indexes` on the schema for several fields.
+- `static.Index` has the options `ExpireAfterSeconds`, `Filter` and `Name`.
+- Text, 2dsphere, 2d and hashed indexes with the option `Type`, and wildcard indexes with fields such as `settings.$**`.
+
 ### Changed
 
 Run `go generate` after the update, because generated code changes.
 
 - Validators always contain `$jsonSchema`. Before, only those of schemas with `Conditions` did. Remove code that adds it, because MongoDB does not accept it twice.
+- Each condition of a schema is an entry of `$and` in the validator. Before, conditions were merged, which rejected valid ones, such as two `$or`, and let a condition on `$jsonSchema` replace the schema.
 - The Go type of `TypeDecimal` is `bson.Decimal128`. It was `float64`, which is stored as a double, so it did not match the validator.
 - Nested arrays are stored under the name in the schema, such as `grid`. They were stored as `Grid`, which did not match the validator. Rename the field in existing documents.
 

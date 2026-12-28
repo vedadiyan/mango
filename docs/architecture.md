@@ -6,7 +6,7 @@
 | `static` | types to declare schemas |
 | `cmd/mango` | command that generates code from schemas |
 | `internal/codegen` | reads schemas from Go source |
-| `internal/codegen/generators` | generates Go types and MongoDB validators |
+| `internal/codegen/generators` | generates Go types, MongoDB validators and indexes |
 | `tools` | functions that generated code uses |
 | `codec` | BSON codec that inlines embedded structs |
 | `internal/hack` | creates the types that the codec uses |
@@ -18,6 +18,7 @@
 2. `codegen.GetSchemas` finds the functions that return a `static.Schema`, and turns their literals into a tree of `TypedParam` values. Only literals and constants can be read this way.
 3. `generators.ToGoTypeModel` turns the tree into a list of types, and `generators.GoGenSource` renders them with the template `gogen.go.tmpl`.
 4. `generators.ToBsonSchema` turns the same tree into a schema for MongoDB, and `generators.ToMongoValidationSchema` renders it as JSON.
+5. `generators.ToIndexes` collects the indexes of the tree, and `generators.IndexGenSource` renders them with the template `indexgen.go.tmpl`.
 
 ## Encoding documents
 

@@ -15,7 +15,6 @@
 package generators
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -247,29 +246,6 @@ func TestGoGenSource_RoundTrip(t *testing.T) {
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
-	}
-}
-
-// TestToMongoValidationSchema_AlwaysWrapped checks that the schema is under
-// $jsonSchema with and without conditions.
-func TestToMongoValidationSchema_AlwaysWrapped(t *testing.T) {
-	title := "T"
-	cases := map[string]*BsonSchemaModel{
-		`{"$jsonSchema":{"title":"T"}}`:                   {Title: &title},
-		`{"$jsonSchema":{"title":"T"},"age":{"$gte":18}}`: {Title: &title, Conditions: map[string]any{"age": map[string]any{"$gte": 18}}},
-	}
-	for want, in := range cases {
-		validator, err := ToMongoValidationSchema(in)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var out bytes.Buffer
-		if err := json.Compact(&out, []byte(validator)); err != nil {
-			t.Fatal(err)
-		}
-		if out.String() != want {
-			t.Errorf("got %s, want %s", out.String(), want)
-		}
 	}
 }
 

@@ -114,7 +114,7 @@ func DefineX() static.Schema {
 		"": {
 			"GetTitle": "T", "GetDescription": "D",
 			"GetDependencies": map[string][]string{"a": {"b", "c"}},
-			"GetConditions":   map[string]any{"a": int64(1)},
+			"GetConditions":   []any{map[string]any{"a": int64(1)}},
 		},
 		"scalar": {
 			"GetTitle": "S", "GetType": []string{"int"}, "GetRequired": true, "GetRequiredOrFalse": true,
@@ -178,7 +178,7 @@ func TestGetters_WrongType(t *testing.T) {
 	for _, field := range []string{
 		"Title", "Description", "Type", "Required", "Min", "Max", "ExclusiveMin", "ExclusiveMax", "MultipleOf", "MinLen",
 		"MaxLen", "Pattern", "MinItems", "MaxItems", "UniqueItems", "MinProperties", "MaxProperties", "AdditionalItems",
-		"AdditionalProperties", "Enum", "OneOf", "AnyOf", "AllOf", "Not", "Properties", "Conditions", "ObjectName",
+		"AdditionalProperties", "Enum", "OneOf", "AnyOf", "AllOf", "Not", "Properties", "Conditions", "ObjectName", "Index", "Indexes",
 		"AllowNull", "Items", "Specs", "Dependencies",
 	} {
 		schema[field] = unknown{}
@@ -224,6 +224,10 @@ func TestGetters_WrongElements(t *testing.T) {
 		{"GetDependencies", "Dependencies", TypedParam{"", RawSchema{"a": 1}}},
 		{"GetDependencies", "Dependencies", TypedParam{"", RawSchema{"a": TypedParam{"", 1}}}},
 		{"GetDependencies", "Dependencies", TypedParam{"", RawSchema{"a": list(1)}}},
+		{"GetIndex", "Index", TypedParam{"", 1}},
+		{"GetIndexes", "Indexes", TypedParam{"", 1}},
+		{"GetIndexes", "Indexes", list(1)},
+		{"GetIndexes", "Indexes", list(TypedParam{"", 1})},
 		{"GetRootCombinators", "AnyOf", 1},
 		{"GetRootCombinators", "AllOf", 1},
 		{"GetRootCombinators", "Not", 1},
@@ -323,8 +327,8 @@ func DefineX() static.Schema { return static.Schema{Conditions: static.Condition
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(got["a"], want) {
-				t.Fatalf("got %#v, want %#v", got["a"], want)
+			if want := []any{map[string]any{"a": want}}; !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %#v, want %#v", got, want)
 			}
 		})
 	}
@@ -349,7 +353,7 @@ func TestGetSchemas_Errors(t *testing.T) {
 		"negated complex":  condition("-2i"),
 		"huge constant":    "const h uint64 = 1 << 63\n" + condition("h"),
 		"key is no text":   condition("map[int]int{1: 2}"),
-		"no keys":          `func DefineX() static.Schema { return static.Schema{"a", "b", nil, nil, nil, static.Combinator[static.OneOf]{}, static.Combinator[static.AnyOf]{}, static.Combinator[static.AllOf]{}, static.Combinator[static.Not]{}} }`,
+		"no keys":          `func DefineX() static.Schema { return static.Schema{"a", "b", nil, nil, nil, nil, static.Combinator[static.OneOf]{}, static.Combinator[static.AnyOf]{}, static.Combinator[static.AllOf]{}, static.Combinator[static.Not]{}} }`,
 		"name of a call":   `func n() string { return "" }` + "\n" + `func DefineX() (string, static.Schema) { return n(), static.Schema{} }`,
 		"name of variable": `var n = ""` + "\n" + `func DefineX() (string, static.Schema) { return n, static.Schema{} }`,
 		"name is a number": `func DefineX() (int, static.Schema) { return 1, static.Schema{} }`,
@@ -398,23 +402,11 @@ func TestParse_InvalidFiles(t *testing.T) {
 	}
 }
 
-// TestParseCondition_Conflicts checks that conditions on the same field are
-// only merged if they are different operators.
-func TestParseCondition_Conflicts(t *testing.T) {
-	operator := func(name string) RawSchema { return RawSchema{"a": RawSchema{name: 1}} }
-	cases := map[string][]any{
-		"two values":     {RawSchema{"a": 1}, RawSchema{"a": 2}},
-		"no operator":    {operator("$gt"), operator("b")},
-		"empty document": {operator("$gt"), RawSchema{"a": RawSchema{}}},
-		"same operator":  {operator("$gt"), operator("$gt")},
-	}
-	for name, conditions := range cases {
-		if _, err := parseCondition(conditions); err == nil {
-			t.Errorf("%s: no error", name)
-		}
-	}
-	got, err := parseCondition([]any{&TypedParam{"", RawSchema{"a": []any{(*TypedParam)(nil)}}}})
-	if want := map[string]any{"a": []any{nil}}; err != nil || !reflect.DeepEqual(got, want) {
+// TestGetConditions_NilValue checks that nil in a condition is kept.
+func TestGetConditions_NilValue(t *testing.T) {
+	condition := &TypedParam{"", RawSchema{"a": []any{(*TypedParam)(nil)}}}
+	got, err := RawSchema{"Conditions": TypedParam{"", []any{condition}}}.GetConditions()
+	if want := []any{map[string]any{"a": []any{nil}}}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, %v; want %v", got, err, want)
 	}
 }

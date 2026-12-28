@@ -38,17 +38,71 @@ type (
 		typ()
 	}
 
-	// Index describes the index options for a field.
+	// Index describes an index. As the Index of a field it indexes that field,
+	// and static.Index{} is an ascending index. In the Indexes of a Schema, Keys
+	// lists the fields.
 	Index struct {
-		// Order is 1 for an ascending and -1 for a descending index.
+		// Keys lists the fields of an index in the Indexes of a Schema.
+		Keys Keys
+		// Order is 1 for an ascending and -1 for a descending index of a field.
+		// The default is 1.
 		Order int
-		// Unique rejects documents with a value that already exists.
+		// Type is the type of the index of a field, if it has no Order.
+		Type IndexType
+		// Name is the name of the index. MongoDB needs different names for
+		// indexes with the same keys.
+		Name string
+		// Unique rejects documents with values that already exist.
 		Unique bool
-		// Sparse leaves out documents without the field.
+		// Sparse leaves out documents without the fields.
 		Sparse bool
-		// Background builds the index without blocking other operations.
+		// ExpireAfterSeconds makes MongoDB delete a document this long after the
+		// date in the field. If it is 0, the date is when the document is deleted.
+		// Leave it out to keep documents.
+		ExpireAfterSeconds int
+		// Filter is a query that documents must match to be in the index.
+		Filter Condition
+		// Weights sets how much the fields of a text index count in the score of
+		// a result, from 1 to 99999. The default is 1.
+		Weights Weights
+		// DefaultLanguage is the language of a text index, such as "german". The
+		// default is English.
+		DefaultLanguage string
+		// LanguageOverride is the field that holds the language of a document in
+		// a text index. The default is "language".
+		LanguageOverride string
+		// Min is the lowest coordinate of a 2d index. The default is -180.
+		Min float64
+		// Max is the highest coordinate of a 2d index. The default is 180.
+		Max float64
+		// Bits is the precision of a 2d index, from 1 to 32. The default is 26.
+		Bits int
+		// Background has no effect: MongoDB ignores it since version 4.2.
 		Background bool
 	}
+
+	// Key is a field of an index.
+	Key struct {
+		// Field is the path of the field, such as "address.city". "$**" stands
+		// for all fields, and "address.$**" for all fields below address.
+		Field string
+		// Order is 1 for ascending and -1 for descending. The default is 1.
+		Order int
+		// Type is the type of the index for this field, if it has no Order.
+		Type IndexType
+	}
+
+	// Keys lists the fields of an index, in this order.
+	Keys []Key
+
+	// Indexes is a list of indexes.
+	Indexes []Index
+
+	// IndexType is a type of index other than ascending and descending.
+	IndexType string
+
+	// Weights maps fields of a text index to their weights.
+	Weights map[string]int
 
 	// Scalar describes a field holding a single value of one or more basic
 	// types.
@@ -77,7 +131,7 @@ type (
 		MaxLen int
 		// Pattern is a regular expression that a string must match.
 		Pattern string
-		// Index sets the index of the field. It is not generated yet.
+		// Index creates an index of the field.
 		Index Index
 
 		// ObjectName names the field when the scalar is a combinator spec.
@@ -94,6 +148,8 @@ type (
 		Required bool
 		// Enum lists the allowed values.
 		Enum []T
+		// Index creates an index of the field.
+		Index Index
 	}
 
 	// Composite describes a nested object.
@@ -117,7 +173,7 @@ type (
 		MinProperties int
 		// AdditionalProperties allows fields that Properties does not list.
 		AdditionalProperties bool
-		// Index sets the index of the field. It is not generated yet.
+		// Index creates an index of the field.
 		Index Index
 
 		// OneOf holds schemas of which exactly one must match.
@@ -142,7 +198,7 @@ type (
 		Description string
 		// Specs holds the schemas to combine.
 		Specs T
-		// Index sets the index of the field. It is not generated yet.
+		// Index creates an index of the field.
 		Index Index
 
 		// ObjectName names the combinator's generated type.
@@ -163,7 +219,7 @@ type (
 		UniqueItems bool
 		// AdditionalItems allows elements that Items does not describe.
 		AdditionalItems bool
-		// Index sets the index of the field. It is not generated yet.
+		// Index creates an index of the field.
 		Index Index
 
 		// AllowNull permits null elements.
@@ -203,6 +259,10 @@ type (
 		// Conditions are MongoDB query conditions that documents must also
 		// satisfy.
 		Conditions Conditions
+
+		// Indexes lists indexes of several fields, or more than one index of
+		// the same field.
+		Indexes Indexes
 
 		// OneOf holds schemas of which exactly one must match.
 		OneOf Combinator[OneOf]
@@ -275,6 +335,19 @@ const (
 	TypeDecimal BasicType = "decimal"
 	// TypeObject is a document.
 	TypeObject BasicType = "object"
+)
+
+// Index types supported in schemas.
+const (
+	// IndexText searches for words in text. A collection can have one text
+	// index, which can have several fields.
+	IndexText IndexType = "text"
+	// Index2DSphere finds places on the earth, stored as GeoJSON.
+	Index2DSphere IndexType = "2dsphere"
+	// Index2D finds points on a flat plane, stored as pairs of coordinates.
+	Index2D IndexType = "2d"
+	// IndexHashed indexes the hash of a value, for hashed sharding.
+	IndexHashed IndexType = "hashed"
 )
 
 // justPanic panics. The typ methods only mark their types as implementing
