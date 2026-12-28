@@ -134,7 +134,8 @@ type (
 		// Index creates an index of the field.
 		Index Index
 
-		// ObjectName names the field when the scalar is a combinator spec.
+		// ObjectName is the field that holds the value, if the scalar is a spec of
+		// a combinator. It has no effect elsewhere.
 		ObjectName string
 	}
 
@@ -185,7 +186,9 @@ type (
 		// Not holds a condition that must not hold.
 		Not Combinator[Not]
 
-		// ObjectName names the object when it is a combinator spec.
+		// ObjectName is the field that holds the object, if it is a spec of a
+		// combinator. Without it, the fields of the object are those of the
+		// combinator.
 		ObjectName string
 	}
 
@@ -225,7 +228,8 @@ type (
 		// AllowNull permits null elements.
 		AllowNull bool
 
-		// ObjectName names the array when it is a combinator spec.
+		// ObjectName is the field that holds the array, if it is a spec of a
+		// combinator.
 		ObjectName string
 	}
 

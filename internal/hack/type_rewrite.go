@@ -17,12 +17,15 @@
 package hack
 
 import (
+	"encoding"
 	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"unsafe"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type (
@@ -81,6 +84,12 @@ var (
 	// typeCache holds the rewritten types by source type and policy. It is
 	// guarded by sharedMut.
 	typeCache = make(map[reflect.Type]map[LoopHandlerPolicy]reflect.Type)
+	// valueMarshalerType is the type of bson.ValueMarshaler.
+	valueMarshalerType = reflect.TypeFor[bson.ValueMarshaler]()
+	// textMarshalerType is the type of encoding.TextMarshaler.
+	textMarshalerType = reflect.TypeFor[encoding.TextMarshaler]()
+	// marshalerType is the type of bson.Marshaler.
+	marshalerType = reflect.TypeFor[bson.Marshaler]()
 	// nilType is the placeholder for circular fields.
 	nilType = reflect.TypeFor[unsafe.Pointer]()
 	// sharedMut guards typeCache and the ABI state.
@@ -136,7 +145,9 @@ func (w *Rewriter) cleanTypeCache() {
 }
 
 // typeRewrite recursively rewrites src, descending into slices, arrays and
-// structs while preserving pointer indirection. The result is cached.
+// structs while preserving pointer indirection. Types without anything to
+// rewrite are returned as they are, so that they keep their methods and their
+// codecs. The result is cached.
 func (w *Rewriter) typeRewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflect.Type, error) {
 	value, ok := typeCache[src]
 	if !ok {
@@ -161,7 +172,10 @@ func (w *Rewriter) typeRewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflec
 			if err != nil {
 				return nil, err
 			}
-			out = reflect.SliceOf(res)
+			out = indirectType
+			if res != indirectType.Elem() {
+				out = reflect.SliceOf(res)
+			}
 		}
 	case reflect.Array:
 		{
@@ -172,7 +186,10 @@ func (w *Rewriter) typeRewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflec
 			if err != nil {
 				return nil, err
 			}
-			out = reflect.ArrayOf(indirectType.Len(), res)
+			out = indirectType
+			if res != indirectType.Elem() {
+				out = reflect.ArrayOf(indirectType.Len(), res)
+			}
 		}
 	case reflect.Map:
 		{
@@ -184,11 +201,18 @@ func (w *Rewriter) typeRewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflec
 			if err != nil {
 				return nil, err
 			}
-			out = reflect.MapOf(key, value)
+			out = indirectType
+			if key != indirectType.Key() || value != indirectType.Elem() {
+				out = reflect.MapOf(key, value)
+			}
 		}
 	case reflect.Struct:
 		{
-			res, err := w.structRewrite(indirectType)
+			if hasOwnEncoding(indirectType) {
+				out = indirectType
+				break
+			}
+			res, err := w.structRewrite(indirectType, false)
 			if err != nil {
 				return nil, err
 			}
@@ -212,8 +236,9 @@ func (w *Rewriter) typeRewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflec
 
 // structRewrite rebuilds the struct type src, rewriting each field with
 // StructField.Build. src is tracked for circular-reference detection while
-// its fields are processed.
-func (w *Rewriter) structRewrite(src reflect.Type) (reflect.Type, error) {
+// its fields are processed. If no field changes, it returns src, unless
+// changed is true.
+func (w *Rewriter) structRewrite(src reflect.Type, changed bool) (reflect.Type, error) {
 	var finalResult reflect.Type
 	out := make([]reflect.StructField, 0)
 	w.loopDetector.track(src, &finalResult)
@@ -226,16 +251,81 @@ func (w *Rewriter) structRewrite(src reflect.Type) (reflect.Type, error) {
 		if err != nil {
 			return nil, err
 		}
+		original := src.Field(i)
+		changed = changed || f.Type != original.Type || f.Tag != original.Tag || f.Name != original.Name || f.Anonymous != original.Anonymous
 		out = append(out, *f)
 	}
-	finalResult = reflect.StructOf(out)
+	finalResult = src
+	if changed {
+		finalResult = reflect.StructOf(out)
+	}
 	return finalResult, nil
 }
 
+// fieldRewrite rewrites the type of field. The type of an embedded struct is
+// always rebuilt, because reflect.StructOf cannot embed all types with a name.
+func (w *Rewriter) fieldRewrite(field *reflect.StructField) (reflect.Type, error) {
+	indirectType, n := indirect(field.Type)
+	if !field.Anonymous {
+		return w.typeRewrite(field.Type, w.loopHandlerPolicy)
+	}
+	// The tag inlines the field, so it does not have to be embedded.
+	// reflect.StructOf cannot embed private types and types with methods.
+	if !field.IsExported() {
+		field.Name, field.PkgPath, field.Anonymous = "Embedded_"+field.Name, "", false
+	}
+	if indirectType.Kind() != reflect.Struct {
+		field.Anonymous = false
+		return w.typeRewrite(field.Type, w.loopHandlerPolicy)
+	}
+	if isHidden(indirectType) {
+		return nil, fmt.Errorf("%s cannot be embedded, because its content is private: use a field with a name", indirectType)
+	}
+	out, err := w.structRewrite(indirectType, true)
+	if err != nil {
+		return nil, err
+	}
+	return pointerTo(out, n), nil
+}
+
+// isHidden reports whether the struct type src holds a value that inlining would
+// lose, such as time.Time: it has a text form, but no exported fields.
+func isHidden(src reflect.Type) bool {
+	for field := range src.Fields() {
+		if field.IsExported() || field.Anonymous {
+			return false
+		}
+	}
+	return reflect.PointerTo(src).Implements(textMarshalerType)
+}
+
+// hasOwnEncoding reports whether the struct type src encodes itself. A method
+// that comes from an embedded field does not count, because it only encodes
+// that field.
+func hasOwnEncoding(src reflect.Type) bool {
+	if !implementsMarshaler(src) {
+		return false
+	}
+	for field := range src.Fields() {
+		if field.Anonymous && implementsMarshaler(field.Type) {
+			return false
+		}
+	}
+	return true
+}
+
+// implementsMarshaler reports whether src, or a pointer to it, implements an
+// interface of the driver for encoding.
+func implementsMarshaler(src reflect.Type) bool {
+	ptr := reflect.PointerTo(src)
+	return src.Implements(valueMarshalerType) || src.Implements(marshalerType) ||
+		ptr.Implements(valueMarshalerType) || ptr.Implements(marshalerType)
+}
+
 // Build returns the rewritten field. Fields whose bson tag includes the
-// "opaque" option are returned unchanged. Fields that refer to a struct
-// currently being rewritten are handled according to the Rewriter's
-// LoopHandlerPolicy.
+// "opaque" option, and fields that are not exported, are returned unchanged.
+// Fields that refer to a struct currently being rewritten are handled
+// according to the Rewriter's LoopHandlerPolicy.
 func (sf *StructField) Build() (o *reflect.StructField, err error) {
 	defer Recover(&err)
 
@@ -244,11 +334,16 @@ func (sf *StructField) Build() (o *reflect.StructField, err error) {
 		return sf.field, nil
 	}
 
+	// The driver does not encode fields that are not exported.
+	if !sf.field.IsExported() && !sf.field.Anonymous {
+		return sf.field, nil
+	}
+
 	// Not a circular reference: rewrite the field type normally.
 	val, ok := sf.rewriter.loopDetector.has(concreteType(sf.field.Type))
 	if !ok {
 		sf.field.Anonymous, sf.field.Tag = getAnonymityAndTag(sf.field)
-		res, err := sf.rewriter.typeRewrite(sf.field.Type, sf.rewriter.loopHandlerPolicy)
+		res, err := sf.rewriter.fieldRewrite(sf.field)
 		if err != nil {
 			return nil, err
 		}

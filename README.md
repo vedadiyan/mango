@@ -300,7 +300,7 @@ one returns `driver.ErrCodecConflict`.
 | `static.Composite` | A nested object with its own properties. |
 | `static.Array[T]` | A list of `T`; `AllowNull` permits null elements. |
 | `static.Enum[T]` | A fixed set of `Int`, `Float` or `String` values. |
-| `static.Combinator[T]` | `OneOf`, `AnyOf`, `AllOf` or `Not` over a set of specs. |
+| `static.Combinator[T]` | `OneOf`, `AnyOf`, `AllOf` or `Not` over a set of specs. The value of a spec with an `ObjectName` is in a field with that name. |
 | `static.Conditions` | MongoDB query expressions that documents must also satisfy. |
 | `static.Index` | An index of a field, or of several fields. |
 
@@ -375,18 +375,22 @@ index, drop it first.
 
 The codec rewrites each registered type into an equivalent type with
 `bson:",inline"` on embedded fields, and encodes and decodes through it.
-Types with their own encoding, such as `time.Time` or `bson.ObjectID`, must be
-tagged `opaque` so they are left unchanged:
+Structs without embedded fields, and types that encode themselves, such as
+`time.Time` or `bson.ObjectID`, are left unchanged.
+
+Use the tag option `opaque` for a type that has embedded structs and a codec
+in your own registry, so that this codec is used:
 
 ```go
 type Event struct {
-	ID bson.ObjectID `bson:"_id,opaque"`
-	At time.Time     `bson:"at,opaque"`
+	ID    bson.ObjectID `bson:"_id"`
+	Place Place         `bson:"place,opaque"`
 }
 ```
 
-Generated code adds `opaque` for the types it knows about. Two embedded
-fields with the same BSON key are not detected; avoid them when composing.
+Embedded values that are not structs or maps, and an embedded `time.Time`, are
+an error. Two embedded fields with the same BSON key are not detected; avoid
+them when composing.
 
 ### Type-level tags with Metadata
 

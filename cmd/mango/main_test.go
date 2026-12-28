@@ -234,6 +234,8 @@ func TestRun_Errors(t *testing.T) {
 		"invalid name":        {write("name.go", "func DefineX() (string, static.Schema) { return \"1x\", static.Schema{} }")},
 		"no type":             {write("type.go", "func DefineX() static.Schema { return static.Schema{Properties: static.Properties{\"a\": static.Scalar{}}} }")},
 		"unknown index key":   {write("index.go", "func DefineX() static.Schema { return static.Schema{Indexes: static.Indexes{{Keys: static.Keys{{Field: \"a\"}}}}} }")},
+		"same schema twice":   {write("twice.go", "func DefineX() static.Schema { return static.Schema{} }\nfunc DefineY() (string, static.Schema) { return \"x\", static.Schema{} }")},
+		"same field names":    {write("fields.go", "func DefineX() static.Schema { return static.Schema{Properties: static.Properties{\"a_b\": static.Composite{}, \"aB\": static.Composite{}}} }")},
 		"function name taken": {write("taken.go", "func DefineX() static.Schema { return static.Schema{Properties: static.Properties{\"indexes\": static.Composite{}}} }")},
 		"blocked indexes":     {"-out", blockedIndexes, user},
 		"invalid package":     {"-package", "no name", user},

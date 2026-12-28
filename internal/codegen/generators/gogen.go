@@ -19,11 +19,13 @@ import (
 	_ "embed"
 	"fmt"
 	"go/format"
-	"maps"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -216,11 +218,12 @@ var (
 		DecimalType,
 	}
 
-	// specialCharRegex matches characters that Go names cannot contain.
-	specialCharRegex = regexp.MustCompile(`^[^\w_]|^[\d]|([^\w])`)
+	// invalidNameRegex matches characters that names of fields and types cannot
+	// contain.
+	invalidNameRegex = regexp.MustCompile(`[^A-Za-z0-9_]`)
 
-	// unquote matches the characters removed from enum values.
-	unquote = regexp.MustCompile(`[\"]|[\\"]`)
+	// specialCharRegex matches characters that names of enums cannot contain.
+	specialCharRegex = regexp.MustCompile(`^[^\w_]|^[\d]|([^\w])`)
 )
 
 // TemplateFunctions returns the functions available to the code generation
@@ -300,6 +303,10 @@ func render(text string, data any) ([]byte, error) {
 	var buffer bytes.Buffer
 	if err := tmpl.Execute(&buffer, data); err != nil {
 		return nil, err
+	}
+	// Declaration errors are names that are used twice.
+	if _, err := parser.ParseFile(token.NewFileSet(), EmptyString, buffer.Bytes(), parser.DeclarationErrors); err != nil {
+		return nil, fmt.Errorf("the generated code is not valid: %w", err)
 	}
 	out, err := format.Source(buffer.Bytes())
 	if err != nil {
@@ -388,12 +395,13 @@ func ToGoTypeModel(in codegen.TypedParam, parents []string, forceOptional bool) 
 		typeName := identKey
 
 		if value.IsObject() {
-			res, err := ToGoTypeModel(value, currentIdentSlice, forceOptional)
+			typeIdentSlice := objectPath(parents, identKey)
+			res, err := ToGoTypeModel(value, typeIdentSlice, forceOptional)
 			if err != nil {
 				return nil, err
 			}
 			deepCopy(out, res)
-			typeName = flaten(currentIdentSlice)
+			typeName = flaten(typeIdentSlice)
 		}
 
 		explicitType, err := value.GetType()
@@ -423,7 +431,7 @@ func ToGoTypeModel(in codegen.TypedParam, parents []string, forceOptional bool) 
 				switch t := value.(type) {
 				case string:
 					{
-						enumValue := fmt.Sprintf(`"%s"`, unquote.ReplaceAllString(t, " "))
+						enumValue := strconv.Quote(t)
 						enumKey := strcase.ToScreamingSnake(flaten([]string{constructedTypeName, "_", specialCharRegex.ReplaceAllString(t, " ")}))
 						if _, ok := out[enumType][enumKey]; ok {
 							out[enumType][fmt.Sprintf("%s_%d", enumKey, i)] = [2]string{enumValue}
@@ -504,13 +512,13 @@ func ToGoArrayType(dim []bool, explicitKey string, value codegen.TypedParam, par
 
 	identKey := MakePascalCase(explicitKey)
 	parentIdentKey := flaten(parents)
-	currentIdentSlice := append(parents, identKey)
+	currentIdentSlice := objectPath(parents, identKey)
 
 	out := make(Types)
 	out[parentIdentKey] = make(map[string][2]string)
 
 	if len(items) > 1 {
-		out[parentIdentKey][identKey] = [2]string{"[]any"}
+		out[parentIdentKey][identKey] = [2]string{"[]any", GetTags(explicitKey, opts...)}
 		return out, nil
 	}
 
@@ -591,8 +599,8 @@ func ToGoCombinatorType(explicitKey string, value codegen.TypedParam, parents []
 		parentIdentKey = flaten(parents)
 	}
 
-	currentIdentSlice := append(parents, identKey)
-	currentIdentKey := flaten(append(parents, identKey))
+	currentIdentSlice := objectPath(parents, identKey)
+	currentIdentKey := flaten(currentIdentSlice)
 
 	out := make(Types)
 	out[parentIdentKey] = make(map[string][2]string)
@@ -608,7 +616,7 @@ func ToGoCombinatorType(explicitKey string, value codegen.TypedParam, parents []
 			continue
 		}
 
-		explicitObjectName, err := innerSchema.GetObjectName()
+		explicitObjectName, err := spec.GetObjectName()
 		if err != nil {
 			return nil, err
 		}
@@ -621,7 +629,7 @@ func ToGoCombinatorType(explicitKey string, value codegen.TypedParam, parents []
 			hasInnerIdentKey = true
 		}
 
-		innerIdentSlice := append(currentIdentSlice, innerIdentKey)
+		innerIdentSlice := objectPath(currentIdentSlice, innerIdentKey)
 
 		if spec.IsArray() {
 			res, err := ToGoArrayType([]bool{false}, innerIdentKey, spec, currentIdentSlice)
@@ -761,6 +769,26 @@ func GetGoType(in []string, name string, opts ...GoTypeOption) (string, error) {
 	return fmt.Sprintf("%s%s", options.optional, typ), nil
 }
 
+// objectPath returns parents followed by the name for the type of the object
+// name. The code generated for a field and a type already uses some names, for
+// example the function XName for a field X, so these get the suffix Object.
+func objectPath(parents []string, name string) []string {
+	switch name {
+	case "Type":
+		{
+			name += "Object"
+		}
+	case "Name", "Specs", "BsonE":
+		{
+			// The type of the schema itself does not belong to a field.
+			if len(parents) > 1 {
+				name += "Object"
+			}
+		}
+	}
+	return append(slices.Clone(parents), name)
+}
+
 // objectTypeName returns the Go type for objects described by value: name if
 // value declares their properties, or else a document with any fields.
 func objectTypeName(value codegen.TypedParam, name string) string {
@@ -837,7 +865,13 @@ func deepCopy(dest Types, src Types) {
 			dest[key] = value
 			continue
 		}
-		maps.Copy(dest[key], value)
+		for name, field := range value {
+			if existing, ok := dest[key][name]; ok && existing[0] != field[0] && name != "$type" {
+				// Specs of a combinator can have a field with different types.
+				field = [2]string{AnyType, strings.Replace(field[1], ",opaque", "", 1)}
+			}
+			dest[key][name] = field
+		}
 	}
 }
 
@@ -854,7 +888,18 @@ func flaten(in []string) string {
 
 // MakePascalCase converts str to PascalCase.
 func MakePascalCase(str string) string {
-	return strcase.ToCamel(str)
+	out := invalidNameRegex.ReplaceAllString(strcase.ToCamel(str), "")
+	if out == EmptyString {
+		return EmptyString
+	}
+	// Exported names start with an upper case letter.
+	if first := out[0]; first >= 'a' && first <= 'z' {
+		return strcase.ToCamel(out)
+	}
+	if first := out[0]; first < 'A' || first > 'Z' {
+		return "X" + out
+	}
+	return out
 }
 
 // GetCombinatorType returns the combinator named by the fully qualified type

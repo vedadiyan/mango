@@ -119,7 +119,8 @@ func ToIndexes(in codegen.TypedParam) ([]codegen.Index, error) {
 }
 
 // collect adds the index of the field in at path, and everything below it.
-// Array items and the specs of combinators have the path of their field.
+// Array items, and the specs of combinators without an ObjectName, have the
+// path of their field.
 func (c *indexCollector) collect(in codegen.TypedParam, path string) error {
 	schema, err := in.GetSchema()
 	if err != nil || schema == nil {
@@ -142,7 +143,7 @@ func (c *indexCollector) collect(in codegen.TypedParam, path string) error {
 		if err != nil {
 			return err
 		}
-		open := in.IsCombinator() || additional != nil && *additional || !in.IsObject() && slices.Contains(typ, string(static.TypeObject))
+		open := additional != nil && *additional || !in.IsObject() && slices.Contains(typ, string(static.TypeObject))
 		c.fields[path] = c.fields[path] || open
 	}
 
@@ -168,8 +169,21 @@ func (c *indexCollector) collect(in codegen.TypedParam, path string) error {
 	if err != nil {
 		return err
 	}
-	for _, value := range slices.Concat(items, specs, combinators) {
+	for _, value := range slices.Concat(items, combinators) {
 		if err := c.collect(value, path); err != nil {
+			return err
+		}
+	}
+	for _, spec := range specs {
+		name, err := spec.GetObjectName()
+		if err != nil {
+			return err
+		}
+		specPath := path
+		if name != nil {
+			specPath = strings.TrimPrefix(path+"."+*name, ".")
+		}
+		if err := c.collect(spec, specPath); err != nil {
 			return err
 		}
 	}

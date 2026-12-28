@@ -21,6 +21,7 @@ import (
 	"slices"
 
 	"github.com/vedadiyan/mango/internal/codegen"
+	"github.com/vedadiyan/mango/static"
 )
 
 type (
@@ -302,40 +303,21 @@ func ToBsonSchema(in codegen.TypedParam, opts ...BsonSchemaGenerationOption) (*B
 	switch firstOrDefault(typ) {
 	case "oneof":
 		{
-			items := make([]*BsonSchemaModel, 0)
-			for _, item := range specs {
-				bsonSchema, err := ToBsonSchema(item)
-				if err != nil {
-					return nil, err
-				}
-				items = append(items, bsonSchema)
+			if out.OneOf, err = toSpecSchemas(specs); err != nil {
+				return nil, err
 			}
-			out.OneOf = items
 		}
 	case "anyof":
 		{
-			items := make([]*BsonSchemaModel, 0)
-			for _, item := range specs {
-				bsonSchema, err := ToBsonSchema(item)
-				if err != nil {
-					return nil, err
-				}
-				items = append(items, bsonSchema)
+			if out.AnyOf, err = toSpecSchemas(specs); err != nil {
+				return nil, err
 			}
-			out.AnyOf = items
 		}
 	case "allof":
 		{
-
-			items := make([]*BsonSchemaModel, 0)
-			for _, item := range specs {
-				bsonSchema, err := ToBsonSchema(item)
-				if err != nil {
-					return nil, err
-				}
-				items = append(items, bsonSchema)
+			if out.AllOf, err = toSpecSchemas(specs); err != nil {
+				return nil, err
 			}
-			out.AllOf = items
 		}
 	case "not":
 		{
@@ -429,4 +411,30 @@ func firstOrDefault[T any](in []T) T {
 		return zero
 	}
 	return in[0]
+}
+
+// toSpecSchemas builds the schemas of the specs of a combinator. The value of
+// a spec with an ObjectName is in a field with that name, as in the generated
+// Go types, so its schema is an object that requires this field.
+func toSpecSchemas(specs codegen.Items) ([]*BsonSchemaModel, error) {
+	out := make([]*BsonSchemaModel, 0, len(specs))
+	for _, spec := range specs {
+		bsonSchema, err := ToBsonSchema(spec)
+		if err != nil {
+			return nil, err
+		}
+		name, err := spec.GetObjectName()
+		if err != nil {
+			return nil, err
+		}
+		if name != nil {
+			bsonSchema = &BsonSchemaModel{
+				Type:       []*string{new(string(static.TypeObject))},
+				Required:   []string{*name},
+				Properties: map[string]*BsonSchemaModel{*name: bsonSchema},
+			}
+		}
+		out = append(out, bsonSchema)
+	}
+	return out, nil
 }

@@ -127,9 +127,9 @@ func TestIndexGenSource_Compiles(t *testing.T) {
 // the schema declares, and those below fields with undeclared content.
 func TestToIndexes_Keys(t *testing.T) {
 	cases := map[string]bool{
-		"_id": true, "a": true, "a.b": true, "list.c": true, "object.any.thing": true, "open.any": true, "choice.any": true,
+		"_id": true, "a": true, "a.b": true, "list.c": true, "object.any.thing": true, "open.any": true, "choice.named": true, "choice.plain": true,
 		"$**": true, "a.$**": true, "object.any.$**": true, "x.$**": false,
-		"x": false, "a.x": false, "list.x": false, "b": false, "objectx": false,
+		"choice.any": false, "x": false, "a.x": false, "list.x": false, "b": false, "objectx": false,
 	}
 	for key, want := range cases {
 		_, err := indexSource(t, `func DefineX() static.Schema {
@@ -139,7 +139,7 @@ func TestToIndexes_Keys(t *testing.T) {
 			"list":   static.Array[static.Composite]{Items: static.Composite{Properties: static.Properties{"c": static.Scalar{}}}},
 			"object": static.Scalar{Type: []static.BasicType{static.TypeObject}},
 			"open":   static.Composite{AdditionalProperties: true},
-			"choice": static.Combinator[static.OneOf]{},
+			"choice": static.Combinator[static.OneOf]{Specs: static.OneOf{static.Scalar{ObjectName: "named"}, static.Composite{Properties: static.Properties{"plain": static.Scalar{}}}}},
 		},
 		Indexes: static.Indexes{{Keys: static.Keys{{Field: "`+key+`"}}}},
 	}

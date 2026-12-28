@@ -158,11 +158,20 @@ func generateFile(cfg *config, file string) error {
 		pkg = pc.PackageName
 	}
 
+	written := make(map[string]bool)
 	for _, schema := range schemas {
 		if !token.IsIdentifier(schema.Name) {
 			return fmt.Errorf("schema name %q is not a valid Go identifier", schema.Name)
 		}
 		base := filepath.Join(dir, strcase.ToSnake(schema.Name))
+
+		if written[base] {
+			return fmt.Errorf("two schemas have the name %s", schema.Name)
+		}
+		written[base] = true
+		if err := generators.ValidateNames(schema.Name, schema.TypedParam); err != nil {
+			return fmt.Errorf("%s: %w", schema.Name, err)
+		}
 
 		types, err := generators.ToGoTypeModel(schema.TypedParam, []string{schema.Name}, false)
 		if err != nil {

@@ -17,7 +17,9 @@ package tools
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,6 +48,11 @@ var (
 	timeType = reflect.TypeFor[time.Time]()
 	// binaryType is the type that the driver uses for binary data in a bson.D.
 	binaryType = reflect.TypeFor[bson.Binary]()
+	// mapType is the type that the driver uses for documents if it is set to
+	// decode them to bson.M.
+	mapType = reflect.TypeFor[bson.M]()
+	// documentType is the underlying type of documents in generated code.
+	documentType = reflect.TypeFor[bson.D]()
 	// bytesType is the type of binary data in generated code.
 	bytesType = reflect.TypeFor[[]byte]()
 )
@@ -53,6 +60,15 @@ var (
 // Date returns v as a time in UTC, as the driver decodes dates.
 func Date(v bson.DateTime) time.Time {
 	return v.Time().UTC()
+}
+
+// Document returns v as an ordered document, sorted by key.
+func Document(v bson.M) bson.D {
+	out := make(bson.D, 0, len(v))
+	for _, key := range slices.Sorted(maps.Keys(v)) {
+		out = append(out, bson.E{Key: key, Value: v[key]})
+	}
+	return out
 }
 
 // WithConverter sets the function Copy uses to copy individual values. By
@@ -184,6 +200,11 @@ func assign(sv reflect.Value, tv reflect.Value) error {
 	case src == binaryType && target == bytesType:
 		{
 			tv.SetBytes(sv.Interface().(bson.Binary).Data)
+			return nil
+		}
+	case src == mapType && documentType.ConvertibleTo(target):
+		{
+			tv.Set(reflect.ValueOf(Document(sv.Interface().(bson.M))).Convert(target))
 			return nil
 		}
 	case !src.AssignableTo(target):

@@ -52,6 +52,11 @@ const everyField = `func DefineOrder() static.Schema {
 				Required: []string{"city"}, MinProperties: 1, MaxProperties: 2, AdditionalProperties: true,
 				Properties: static.Properties{"city": static.Scalar{Type: []static.BasicType{static.TypeString}}},
 			},
+			"customer": static.Composite{Properties: static.Properties{
+				"name": static.Composite{Properties: static.Properties{"first": static.Scalar{Type: []static.BasicType{static.TypeString}}}},
+				"type": static.Composite{Properties: static.Properties{"name": static.Scalar{Type: []static.BasicType{static.TypeString}}}},
+			}},
+			"2nd-choice": static.Enum[static.String]{Enum: []static.String{"say \"hi\"", "back\\slash"}},
 			"tags":  static.Array[static.Scalar]{Items: static.Scalar{Type: []static.BasicType{static.TypeString}}, MinItems: 1, MaxItems: 3, UniqueItems: true, AdditionalItems: true},
 			"dates": static.Array[static.Scalar]{AllowNull: true, Items: static.Scalar{Type: []static.BasicType{static.TypeDate}}},
 			"lines": static.Array[static.Composite]{Required: true, Items: static.Composite{Properties: static.Properties{"sku": static.Scalar{Type: []static.BasicType{static.TypeString}}}}},
@@ -102,13 +107,18 @@ func TestToBsonSchema_EveryField(t *testing.T) {
 				"bsonType": ["object"], "required": ["city"], "minProperties": 1, "maxProperties": 2, "additionalProperties": true,
 				"properties": {"city": {"bsonType": ["string"]}}
 			},
+			"customer": {"bsonType": ["object"], "properties": {
+				"name": {"bsonType": ["object"], "properties": {"first": {"bsonType": ["string"]}}},
+				"type": {"bsonType": ["object"], "properties": {"name": {"bsonType": ["string"]}}}
+			}},
+			"2nd-choice": {"enum": ["say \"hi\"", "back\\slash"]},
 			"tags": {"bsonType": ["array"], "minItems": 1, "maxItems": 3, "uniqueItems": true, "additionalItems": true, "items": {"bsonType": ["string"]}},
 			"dates": {"bsonType": ["array"], "items": {"bsonType": ["date", "null"]}},
 			"lines": {"bsonType": ["array"], "items": {"bsonType": ["object"], "properties": {"sku": {"bsonType": ["string"]}}}},
 			"pay": {"oneOf": [
-				{"bsonType": ["object"], "properties": {"number": {"bsonType": ["string"]}}},
-				{"bsonType": ["double"]},
-				{"bsonType": ["array"], "items": {"bsonType": ["string"]}},
+				{"bsonType": ["object"], "required": ["card"], "properties": {"card": {"bsonType": ["object"], "properties": {"number": {"bsonType": ["string"]}}}}},
+				{"bsonType": ["object"], "required": ["cash"], "properties": {"cash": {"bsonType": ["double"]}}},
+				{"bsonType": ["object"], "required": ["coupons"], "properties": {"coupons": {"bsonType": ["array"], "items": {"bsonType": ["string"]}}}},
 				{"bsonType": ["bool"]}
 			]}
 		}
@@ -155,6 +165,7 @@ func TestGoGenSource_Compiles(t *testing.T) {
 const roundTrip = `package main
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"reflect"
@@ -181,6 +192,14 @@ func check(name string, got any, err error, want any) {
 	}
 }
 
+// text returns v as JSON. Documents inside other documents are read as bson.D,
+// not as their generated type.
+func text(v any) string {
+	out, err := bson.MarshalExtJSON(v, true, false)
+	check("MarshalExtJSON", nil, err, nil)
+	return string(out)
+}
+
 func main() {
 	at := time.Date(2026, 12, 28, 1, 2, 3, 0, time.UTC)
 	bin, total, extra := []byte("ab"), bson.NewDecimal128(1, 2), bson.D{{Key: "a", Value: "b"}}
@@ -188,9 +207,14 @@ func main() {
 	ids, dates, grid := []bson.ObjectID{bson.NewObjectID()}, []*time.Time{&at, nil}, [][]int32{{1, 2}, {3}}
 	lines := []OrderLines{NewOrderLines().SetSku(&sku)}
 	address := NewOrderAddress().SetCity("Rome")
+	choice := ORDER_X_2_ND_CHOICE("say \"hi\"")
+	customer := NewOrderCustomer().SetName(NewOrderCustomerNameObject().SetFirst(&sku)).
+		SetType(NewOrderCustomerTypeObject().SetName(&sku))
+	card := NewOrderPay().SetCard(NewOrderPayCard().SetNumber(&sku))
 
 	data, err := bson.Marshal(NewOrder().SetAt(at).SetBin(&bin).SetTotal(&total).SetExtra(&extra).SetIds(ids).SetDates(dates).
-		SetGrid(grid).SetStatus("new").SetLevel(&level).SetRatio(&ratio).SetLines(lines).SetAddress(address))
+		SetGrid(grid).SetStatus("new").SetLevel(&level).SetRatio(&ratio).SetLines(lines).SetAddress(address).
+		SetCustomer(customer).SetX2NdChoice(&choice).SetPay(card))
 	check("Marshal", nil, err, nil)
 	_, err = bson.Raw(data).LookupErr("grid")
 	check("grid", nil, err, nil)
@@ -209,6 +233,17 @@ func main() {
 	{ got, err := order.GetRatio(); check("GetRatio", got, err, &ratio) }
 	{ got, err := order.GetLines(); check("GetLines", got, err, lines) }
 	{ got, err := order.GetAddress(); check("GetAddress", got, err, address) }
+	{ got, err := order.GetCustomer(); check("GetCustomer", text(got), err, text(customer)) }
+	{ got, err := order.GetPay(); check("GetPay", text(got), err, text(card)) }
+	{ got, err := order.GetX2NdChoice(); check("GetX2NdChoice", got, err, &choice) }
+
+	// The driver can be set to decode documents to bson.M.
+	var values Order
+	decoder := bson.NewDecoder(bson.NewDocumentReader(bytes.NewReader(data)))
+	decoder.DefaultDocumentM()
+	check("Decode to bson.M", nil, decoder.Decode(&values), nil)
+	{ got, err := values.GetAddress(); check("GetAddress of bson.M", got, err, address) }
+	{ got, err := values.GetLines(); check("GetLines of bson.M", got, err, lines) }
 
 	c, err := codec.NewAutoInlinerCodec[fields]()
 	check("NewAutoInlinerCodec", nil, err, nil)
@@ -456,5 +491,114 @@ func TestGoGenSource_InvalidName(t *testing.T) {
 	}
 	if catch(func() { GoGenRender(filepath.Join(t.TempDir(), "missing"), "x", "x", Types{}) }) == nil {
 		t.Error("no panic for a missing directory")
+	}
+}
+
+// TestValidateNames_Clashes checks that fields that would have the same Go
+// name are an error, and that similar names that do not clash are accepted.
+func TestValidateNames_Clashes(t *testing.T) {
+	const text = `static.Scalar{Type: []static.BasicType{static.TypeString}}`
+	object := func(fields string) string { return `static.Composite{Properties: static.Properties{` + fields + `}}` }
+	cases := map[string]struct {
+		properties string
+		valid      bool
+	}{
+		"different":         {`"a_b": ` + text + `, "b": ` + object(`"a": `+text) + `, "c": ` + object(`"a": `+text), true},
+		"same in two specs": {`"a": static.Combinator[static.OneOf]{Specs: static.OneOf{` + object(`"b": `+text) + `, ` + object(`"b": `+text) + `}}`, true},
+		"same name":         {`"a_b": ` + text + `, "aB": ` + text, false},
+		"same function":     {`"a": ` + text + `, "a_if_present": ` + text, false},
+		"same type":         {`"a_b": ` + object(``) + `, "a": ` + object(`"b": `+object(``)), false},
+		"same in list":      {`"l": static.Array[static.Composite]{Items: ` + object(`"a_b": `+text+`, "aB": `+text) + `}`, false},
+		"same in specs":     {`"a": static.Combinator[static.OneOf]{Specs: static.OneOf{` + object(`"b_c": `+text) + `, ` + object(`"bC": `+text) + `}}`, false},
+		"same object name":  {`"a": static.Combinator[static.OneOf]{Specs: static.OneOf{static.Scalar{ObjectName: "b_c"}, static.Scalar{ObjectName: "bC"}}}`, false},
+		"no name":           {`"$": ` + text, false},
+	}
+	for name, c := range cases {
+		s := load(t, `func DefineX() static.Schema { return static.Schema{Properties: static.Properties{`+c.properties+`}} }`)
+		if err := ValidateNames(s.Name, s.TypedParam); (err == nil) != c.valid {
+			t.Errorf("%s: got %v, want accepted %t", name, err, c.valid)
+		}
+	}
+
+	s := load(t, `func DefineX() static.Schema {
+	return static.Schema{
+		Properties: static.Properties{"a_b": `+text+`},
+		AnyOf: static.Combinator[static.AnyOf]{Specs: static.AnyOf{static.Composite{Properties: static.Properties{"aB": `+text+`}}}},
+	}
+}`)
+	if err := ValidateNames(s.Name, s.TypedParam); err == nil {
+		t.Error("no error for a field of a spec of the schema itself")
+	}
+}
+
+// TestValidateNames_Malformed checks that values that the parser would not
+// return are an error.
+func TestValidateNames_Malformed(t *testing.T) {
+	param := func(typ string, field string, value any) codegen.TypedParam {
+		return codegen.TypedParam{TypeName: typ, Value: codegen.RawSchema{field: value}}
+	}
+	below := func(value codegen.TypedParam) codegen.TypedParam {
+		return param(codegen.ScalarType, "Properties", codegen.TypedParam{Value: codegen.RawSchema{"a": value}})
+	}
+	const array = "github.com/vedadiyan/mango/static.Array[" + codegen.ScalarType + "]"
+	for name, in := range map[string]codegen.TypedParam{
+		"schema":     {Value: 1},
+		"properties": param(codegen.ScalarType, "Properties", 1),
+		"combinator": param(codegen.ScalarType, "OneOf", 1),
+		"array":      below(codegen.TypedParam{TypeName: array, Value: 1}),
+		"items":      below(param(array, "Items", 1)),
+		"specs":      below(param(codegen.OneOf, "Specs", 1)),
+		"value":      below(codegen.TypedParam{TypeName: codegen.OneOf, Value: 1}),
+		"name":       below(param(codegen.OneOf, "Specs", codegen.TypedParam{Value: []any{param(codegen.ScalarType, "ObjectName", 1)}})),
+	} {
+		if err := ValidateNames("X", in); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	list := codegen.TypedParam{Value: []any{codegen.TypedParam{}, codegen.TypedParam{}}}
+	if err := ValidateNames("X", below(param(array, "Items", list))); err != nil {
+		t.Errorf("list of item schemas: %v", err)
+	}
+}
+
+// TestMakePascalCase_Names checks that every result is an exported Go name.
+func TestMakePascalCase_Names(t *testing.T) {
+	for in, want := range map[string]string{
+		"name": "Name", "user_id": "UserId", "firstName": "FirstName", "first-name": "FirstName", "_id": "Id", "2fa": "X2Fa",
+		"$size": "Size", "größe": "Gre", "": "", "$": "", "名": "",
+	} {
+		if got := MakePascalCase(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestToGoTypeModel_SpecsWithDifferentTypes checks that a field that has
+// another type in each spec can hold any value.
+func TestToGoTypeModel_SpecsWithDifferentTypes(t *testing.T) {
+	spec := func(typ string) string {
+		return `static.Composite{Properties: static.Properties{"v": static.Scalar{Type: []static.BasicType{static.` + typ + `}}}}`
+	}
+	types := model(t, `func DefineX() static.Schema {
+	return static.Schema{Properties: static.Properties{
+		"a": static.Combinator[static.OneOf]{Specs: static.OneOf{`+spec("TypeString")+`, `+spec("TypeDate")+`, `+spec("TypeString")+`}},
+	}}
+}`)
+	if got, want := types["XA"]["V"], ([2]string{"any", "`bson:\"v,omitempty\" json:\"v,omitempty\"`"}); got != want {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// TestGoGenSource_NameUsedTwice checks that code with a name that is declared
+// twice is an error.
+func TestGoGenSource_NameUsedTwice(t *testing.T) {
+	types := model(t, `func DefineX() static.Schema {
+	return static.Schema{Properties: static.Properties{
+		"status":      static.Enum[static.String]{Enum: []static.String{"type"}},
+		"status_type": static.Enum[static.String]{Enum: []static.String{"a"}},
+	}}
+}`)
+	if _, err := GoGenSource("models", types); err == nil {
+		t.Error("no error")
 	}
 }

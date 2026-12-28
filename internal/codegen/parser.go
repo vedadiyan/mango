@@ -901,8 +901,12 @@ func (r RawSchema) GetConditions() ([]any, error) {
 }
 
 // GetObjectName returns the schema's ObjectName, or nil if it is not set.
-func (r RawSchema) GetObjectName() (*string, error) {
-	return r.LookupCast[string]("ObjectName")
+func (t TypedParam) GetObjectName() (*string, error) {
+	innerSchema, err := t.GetSchema()
+	if err != nil || innerSchema == nil {
+		return nil, err
+	}
+	return innerSchema.LookupCast[string]("ObjectName")
 }
 
 // plainValue converts a parsed value into plain Go values for a query

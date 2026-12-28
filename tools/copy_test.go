@@ -40,6 +40,8 @@ func TestCopy_Values(t *testing.T) {
 		"nil source":         {nil, new(int), 0},
 		"date":               {bson.DateTime(1000), new(time.Time), time.Unix(1, 0).UTC()},
 		"dates":              {bson.A{bson.DateTime(1000)}, new([]time.Time), []time.Time{time.Unix(1, 0).UTC()}},
+		"map":                {bson.M{"b": 1, "a": 2}, new(bson.D), bson.D{{Key: "a", Value: 2}, {Key: "b", Value: 1}}},
+		"maps":               {bson.A{bson.M{"a": 1}}, new([]bson.D), []bson.D{{{Key: "a", Value: 1}}}},
 		"binary":             {bson.Binary{Data: []byte("a")}, new([]byte), []byte("a")},
 	}
 	for name, c := range cases {
