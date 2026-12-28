@@ -106,7 +106,7 @@ func TestIsArray_ArrayOfEnum(t *testing.T) {
 }
 
 // TestGetSchemas_ExplicitName checks that an explicit schema name is
-// unquoted.
+// unquoted and converted to PascalCase.
 func TestGetSchemas_ExplicitName(t *testing.T) {
 	out, err := schemas(t, header+`func DefineUser() (string, static.Schema) {
 	return "users", static.Schema{}
@@ -114,8 +114,8 @@ func TestGetSchemas_ExplicitName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(out) != 1 || out[0].Name != "users" {
-		t.Fatalf("name = %q, want %q", out[0].Name, "users")
+	if len(out) != 1 || out[0].Name != "Users" {
+		t.Fatalf("name = %q, want %q", out[0].Name, "Users")
 	}
 }
 

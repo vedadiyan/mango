@@ -1,8 +1,9 @@
 # Mango
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/vedadiyan/mango.svg)](https://pkg.go.dev/github.com/vedadiyan/mango)
+[![Test](https://github.com/vedadiyan/mango/actions/workflows/test.yml/badge.svg)](https://github.com/vedadiyan/mango/actions/workflows/test.yml)
 [![Go Version](https://img.shields.io/badge/go-1.27.1%2B-00ADD8?logo=go)](go.mod)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](#license)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 Mango is a schema-first toolkit for MongoDB in Go. You describe a collection
 once, as Go code, and Mango generates both the Go types you program against
@@ -131,14 +132,14 @@ and Go code along these lines:
 type User bson.D
 
 func NewUser() User
-func (x User) SetUserName(v string) User
-func (x User) GetUserName() (string, error)
-func (x User) SetUserAge(v *int32) User // optional fields are pointers
+func (x User) SetName(v string) User
+func (x User) GetName() (string, error)
+func (x User) SetAge(v *int32) User // optional fields are pointers
 func UserNameName() string              // "name": the field's BSON key
 
 // One embeddable struct per field.
 type UserNameSpecs struct {
-	Name string `bson:"name"`
+	Name string `bson:"name" json:"name"`
 }
 ```
 
@@ -172,7 +173,7 @@ next to it:
 | File | Contents |
 |---|---|
 | `user.autogen.go` | The Go types, setters, getters and field structs. |
-| `user.validator.autogen.go` | `const UserJSONSchema`, the validator as JSON. |
+| `user.schema.autogen.go` | `const USER_JSON_SCHEMA`, the validator as JSON. |
 
 File names are the snake_case schema names. Output is deterministic, so
 regenerating unchanged schemas leaves the files unchanged.
@@ -182,15 +183,15 @@ regenerating unchanged schemas leaves the files unchanged.
 | `-out dir` | the schema file's directory | Where to write generated files. |
 | `-package name` | `$GOPACKAGE`, else the schema file's package | Package of the generated code. |
 | `-validator` | `true` | Generate the validator constants. |
-| `-nullable-items` | `false` | Make validators also accept null array items. |
 
 Without file arguments `mango` reads `$GOFILE`, which `go generate` sets;
-`mango [flags] file ...` works outside `go generate` too. Use the validator
-when creating the collection:
+`mango [flags] file ...` works outside `go generate` too. The constant is a
+complete validator that already contains `$jsonSchema`, so do not add it. Use
+it when creating the collection:
 
 ```go
 var validator bson.M
-if err := bson.UnmarshalExtJSON([]byte(schemas.UserJSONSchema), false, &validator); err != nil {
+if err := bson.UnmarshalExtJSON([]byte(schemas.USER_JSON_SCHEMA), false, &validator); err != nil {
 	log.Fatal(err)
 }
 err := db.Unwrap().CreateCollection(ctx, "users",
@@ -201,8 +202,8 @@ err := db.Unwrap().CreateCollection(ctx, "users",
 
 ```go
 user := schemas.NewUser().
-	SetUserName("Ada").
-	SetUserAge(&age)
+	SetName("Ada").
+	SetAge(&age)
 
 filter := bson.M{schemas.UserNameName(): "Ada"} // renaming the field breaks the build, not the query
 ```
@@ -289,7 +290,9 @@ BSON types are named by `static.BasicType` constants such as `TypeString`,
 `TypeInt`, `TypeLong`, `TypeDouble`, `TypeDecimal`, `TypeBool`, `TypeDate`
 (generated as `time.Time`), `TypeObjectId` and `TypeNil`. Use `TypeDate`
 for points in time; `TypeTimeStamp` is MongoDB's internal timestamp type
-(generated as `bson.Timestamp`).
+(generated as `bson.Timestamp`). `TypeDecimal` is generated as
+`bson.Decimal128`, and a scalar of `TypeObject` as `bson.D`; use
+`static.Composite` for objects with known fields.
 
 ### Inlining and opaque fields
 
@@ -381,11 +384,10 @@ Tests that need a running MongoDB are skipped unless `MANGO_TEST_MONGO_URI`
 is set:
 
 ```sh
-MANGO_TEST_MONGO_URI=mongodb://localhost:27017 go test ./codec/
+MANGO_TEST_MONGO_URI=mongodb://localhost:27017 go test ./driver/
 ```
 
-Run the race detector before submitting changes to `internal/hack` or
-`codec`:
+Run the race detector before submitting changes:
 
 ```sh
 go test -race ./...
@@ -395,7 +397,9 @@ go test -race ./...
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for how to
 set up a development environment, the coding and testing conventions, and
-how to submit a pull request.
+how to submit a pull request. The [architecture](docs/architecture.md)
+describes how the parts work together, [CHANGELOG.md](CHANGELOG.md) lists the
+changes, and [ROADMAP.md](ROADMAP.md) shows what is planned.
 
 ## Code of conduct
 
@@ -410,5 +414,5 @@ Please do not report security issues in public issues. See
 
 ## License
 
-Mango is licensed under the Apache License, Version 2.0. See the
-[license text](https://www.apache.org/licenses/LICENSE-2.0).
+Mango is licensed under the Apache License, Version 2.0. See
+[LICENSE](LICENSE).

@@ -204,6 +204,12 @@ import (
 					}
 					{{- end }}
 					{{- end }}
+					{{- if eq $indirectType "time.Time" }}
+					case bson.DateTime: {
+						out := tools.Date(t)
+						return {{- if eq $isPointer true }} &out {{- else }} out {{- end }}, nil
+					}
+					{{- end }}
 					{{- if eq .IsBsonType true }}
 					case bson.D: {
 						return {{ .Field }}(t), nil

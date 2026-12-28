@@ -56,7 +56,9 @@ type (
 	// CollectionOptions configures a Collection.
 	CollectionOptions struct {
 		*options.CollectionOptionsBuilder
-		registry      *bson.Registry
+		// registry receives the codec of the document type.
+		registry *bson.Registry
+		// circRefPolicy is the policy of that codec.
 		circRefPolicy CircRefPolicy
 	}
 
@@ -67,26 +69,37 @@ type (
 	// decoded into, and encoded from, values of type T. It is safe for
 	// concurrent use.
 	Collection[T any] struct {
-		collection    *mongo.Collection
-		registry      *bson.Registry
+		// collection is the driver's collection.
+		collection *mongo.Collection
+		// registry holds the codec of T.
+		registry *bson.Registry
+		// circRefPolicy is the policy of that codec.
 		circRefPolicy CircRefPolicy
 	}
 
 	// Cursor iterates over the documents of a query result, decoding each
 	// into a T. A Cursor is not safe for concurrent use.
 	Cursor[T any] struct {
+		// cursor is the driver's cursor.
 		cursor *mongo.Cursor
 	}
 
+	// codecKey identifies the codec of a type in a registry.
 	codecKey struct {
+		// registry holds the codec.
 		registry *bson.Registry
-		typ      reflect.Type
+		// typ is the document type.
+		typ reflect.Type
 	}
 
+	// codecEntry records the registration of a codec.
 	codecEntry struct {
-		once   sync.Once
+		// once registers the codec.
+		once sync.Once
+		// policy is the policy the codec was registered with.
 		policy CircRefPolicy
-		err    error
+		// err is the error of the registration.
+		err error
 	}
 )
 

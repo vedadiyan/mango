@@ -86,20 +86,25 @@ type (
 	// Client is a connection to a MongoDB deployment. It is safe for
 	// concurrent use.
 	Client struct {
-		client   *mongo.Client
+		// client is the driver's client.
+		client *mongo.Client
+		// registry is used by databases without their own.
 		registry *bson.Registry
 	}
 
 	// DatabaseOptions configures a Database.
 	DatabaseOptions struct {
 		*options.DatabaseOptionsBuilder
+		// registry is used by collections without their own.
 		registry *bson.Registry
 	}
 
 	// Database is a handle to a MongoDB database. It is safe for
 	// concurrent use.
 	Database struct {
+		// database is the driver's database.
 		database *mongo.Database
+		// registry is used by collections without their own.
 		registry *bson.Registry
 	}
 

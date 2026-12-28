@@ -34,9 +34,12 @@ const (
 type (
 	// Schema describes a schema definition found in source code.
 	Schema struct {
-		Package    string     // name of the package declaring the schema
-		Name       string     // schema name
-		TypedParam TypedParam // parsed schema literal
+		// Package is the package that declares the schema.
+		Package string
+		// Name is the name of the schema in PascalCase.
+		Name string
+		// TypedParam is the parsed schema literal.
+		TypedParam TypedParam
 	}
 )
 

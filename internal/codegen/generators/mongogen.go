@@ -26,50 +26,83 @@ import (
 type (
 	// Index describes the index options for a field.
 	Index struct {
-		Order      *int
-		Unique     *bool
-		Sparse     *bool
+		// Order is 1 for an ascending and -1 for a descending index.
+		Order *int
+		// Unique rejects documents with a value that already exists.
+		Unique *bool
+		// Sparse leaves out documents without the field.
+		Sparse *bool
+		// Background builds the index without blocking other operations.
 		Background *bool
 	}
 
 	// BsonSchemaModel is a MongoDB $jsonSchema document. Unset fields are
 	// omitted from the JSON output.
 	BsonSchemaModel struct {
-		Title        *string                     `json:"title,omitempty"`
-		Description  *string                     `json:"description,omitempty"`
-		Type         []*string                   `json:"bsonType,omitempty"`
-		Properties   map[string]*BsonSchemaModel `json:"properties,omitempty"`
-		Items        any                         `json:"items,omitempty"` // *BsonSchemaModel or []*BsonSchemaModel
-		Required     []string                    `json:"required,omitempty"`
-		Dependencies map[string][]string         `json:"dependencies,omitempty"`
-		Enum         []any                       `json:"enum,omitempty"`
+		// Title is a short name for the schema.
+		Title *string `json:"title,omitempty"`
+		// Description explains the schema.
+		Description *string `json:"description,omitempty"`
+		// Type lists the allowed BSON types.
+		Type []*string `json:"bsonType,omitempty"`
+		// Properties maps the fields of an object to their schemas.
+		Properties map[string]*BsonSchemaModel `json:"properties,omitempty"`
+		// Items describes the elements of an array: a *BsonSchemaModel for all of
+		// them, or a []*BsonSchemaModel with one schema per position.
+		Items any `json:"items,omitempty"`
+		// Required lists the fields that must be present.
+		Required []string `json:"required,omitempty"`
+		// Dependencies maps a field to the fields that must be present with it.
+		Dependencies map[string][]string `json:"dependencies,omitempty"`
+		// Enum lists the allowed values.
+		Enum []any `json:"enum,omitempty"`
 
-		MinLen  *int64  `json:"minLength,omitempty"`
-		MaxLen  *int64  `json:"maxLength,omitempty"`
+		// MinLen is the minimum length of a string.
+		MinLen *int64 `json:"minLength,omitempty"`
+		// MaxLen is the maximum length of a string.
+		MaxLen *int64 `json:"maxLength,omitempty"`
+		// Pattern is a regular expression that a string must match.
 		Pattern *string `json:"pattern,omitempty"`
 
-		Min          *int64   `json:"minimum,omitempty"`
-		Max          *int64   `json:"maximum,omitempty"`
-		ExclusiveMin *bool    `json:"exclusiveMinimum,omitempty"`
-		ExclusiveMax *bool    `json:"exclusiveMaximum,omitempty"`
-		MultipleOf   *float64 `json:"multipleOf,omitempty"`
+		// Min is the minimum of a number.
+		Min *int64 `json:"minimum,omitempty"`
+		// Max is the maximum of a number.
+		Max *int64 `json:"maximum,omitempty"`
+		// ExclusiveMin excludes Min itself.
+		ExclusiveMin *bool `json:"exclusiveMinimum,omitempty"`
+		// ExclusiveMax excludes Max itself.
+		ExclusiveMax *bool `json:"exclusiveMaximum,omitempty"`
+		// MultipleOf is a number that the value must be a multiple of.
+		MultipleOf *float64 `json:"multipleOf,omitempty"`
 
-		MinItems    *int64 `json:"minItems,omitempty"`
-		MaxItems    *int64 `json:"maxItems,omitempty"`
-		UniqueItems *bool  `json:"uniqueItems,omitempty"`
+		// MinItems is the minimum number of elements.
+		MinItems *int64 `json:"minItems,omitempty"`
+		// MaxItems is the maximum number of elements.
+		MaxItems *int64 `json:"maxItems,omitempty"`
+		// UniqueItems requires all elements to be different.
+		UniqueItems *bool `json:"uniqueItems,omitempty"`
 
+		// MaxProperties is the maximum number of fields.
 		MaxProperties *int64 `json:"maxProperties,omitempty"`
+		// MinProperties is the minimum number of fields.
 		MinProperties *int64 `json:"minProperties,omitempty"`
 
-		AdditionalItems      *bool `json:"additionalItems,omitempty"`
+		// AdditionalItems allows elements that Items does not describe.
+		AdditionalItems *bool `json:"additionalItems,omitempty"`
+		// AdditionalProperties allows fields that Properties does not list.
 		AdditionalProperties *bool `json:"additionalProperties,omitempty"`
 
+		// AnyOf lists schemas of which at least one must match.
 		AnyOf []*BsonSchemaModel `json:"anyOf,omitempty"`
+		// OneOf lists schemas of which exactly one must match.
 		OneOf []*BsonSchemaModel `json:"oneOf,omitempty"`
+		// AllOf lists schemas that must all match.
 		AllOf []*BsonSchemaModel `json:"allOf,omitempty"`
-		Not   *BsonSchemaModel   `json:"not,omitempty"`
+		// Not is a schema that must not match.
+		Not *BsonSchemaModel `json:"not,omitempty"`
 
-		index Index // index options; not part of the schema
+		// index holds the index options, which are not part of the schema.
+		index Index
 
 		// Conditions are query conditions that must hold in addition to the
 		// schema. They are not part of the JSON Schema itself; see
@@ -79,6 +112,7 @@ type (
 
 	// BsonSchemaGenerationOptions configures ToBsonSchema.
 	BsonSchemaGenerationOptions struct {
+		// nullableItems makes the schema also accept null.
 		nullableItems bool
 	}
 
@@ -94,24 +128,19 @@ func WithNullableItems(b bool) BsonSchemaGenerationOption {
 }
 
 // ToMongoValidationSchema returns in as indented JSON for use as a MongoDB
-// collection validator. If in has Conditions, the schema and the conditions
-// are combined with $and.
+// collection validator. The schema is stored under $jsonSchema, next to the
+// Conditions of in, all of which documents must satisfy.
 func ToMongoValidationSchema(in *BsonSchemaModel) (string, error) {
 	if in == nil {
 		return "", fmt.Errorf("input is nil")
 	}
 
-	val := any(in)
-
-	if in.Conditions != nil {
-		conditionalMap := map[string]any{
-			"$jsonSchema": in,
-		}
-		maps.Copy(conditionalMap, in.Conditions)
-		val = conditionalMap
+	validator := map[string]any{
+		"$jsonSchema": in,
 	}
+	maps.Copy(validator, in.Conditions)
 
-	out, err := json.MarshalIndent(val, "", "\t")
+	out, err := json.MarshalIndent(validator, "", "\t")
 	if err != nil {
 		return "", err
 	}
@@ -181,6 +210,10 @@ func ToBsonSchema(in codegen.TypedParam, opts ...BsonSchemaGenerationOption) (*B
 	if err != nil {
 		return nil, err
 	}
+	multipleOfValue, err := in.GetMultipleOf()
+	if err != nil {
+		return nil, err
+	}
 	minLenValue, err := in.GetMinLen()
 	if err != nil {
 		return nil, err
@@ -242,6 +275,7 @@ func ToBsonSchema(in codegen.TypedParam, opts ...BsonSchemaGenerationOption) (*B
 	out.Max = maxValue
 	out.ExclusiveMin = exclusiveMinValue
 	out.ExclusiveMax = exclusiveMaxValue
+	out.MultipleOf = multipleOfValue
 	out.MinLen = minLenValue
 	out.MaxLen = maxLenValue
 	out.Pattern = patternValue

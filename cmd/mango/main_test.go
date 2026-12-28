@@ -79,7 +79,7 @@ func TestRun_GoGenerate(t *testing.T) {
 	}
 
 	for _, name := range []string{"user", "audit_log"} {
-		for _, suffix := range []string{".autogen.go", ".validator.autogen.go"} {
+		for _, suffix := range []string{".autogen.go", ".schema.autogen.go"} {
 			path := filepath.Join(out, name+suffix)
 			file := parseGenerated(t, path)
 			if file.Name.Name != "models" {
@@ -91,13 +91,13 @@ func TestRun_GoGenerate(t *testing.T) {
 		}
 	}
 
-	validator := constValue(t, parseGenerated(t, filepath.Join(out, "user.validator.autogen.go")), "UserJSONSchema")
+	validator := constValue(t, parseGenerated(t, filepath.Join(out, "user.schema.autogen.go")), "USER_JSON_SCHEMA")
 	var decoded map[string]any
 	if err := json.Unmarshal([]byte(validator), &decoded); err != nil {
-		t.Fatalf("UserJSONSchema is not valid JSON: %v\n%s", err, validator)
+		t.Fatalf("USER_JSON_SCHEMA is not valid JSON: %v\n%s", err, validator)
 	}
 	if _, ok := decoded["$jsonSchema"]; !ok {
-		t.Fatalf("UserJSONSchema has no $jsonSchema:\n%s", validator)
+		t.Fatalf("USER_JSON_SCHEMA has no $jsonSchema:\n%s", validator)
 	}
 
 	source, err := os.ReadFile(filepath.Join(out, "user.autogen.go"))
@@ -147,7 +147,7 @@ func TestRun_ValidatorDisabled(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(out, "user.autogen.go")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(out, "user.validator.autogen.go")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(out, "user.schema.autogen.go")); !os.IsNotExist(err) {
 		t.Fatalf("validator file written with -validator=false: %v", err)
 	}
 }
@@ -194,5 +194,73 @@ func TestRun_Deterministic(t *testing.T) {
 		if string(a) != string(b) {
 			t.Errorf("%s differs between runs", entry.Name())
 		}
+	}
+}
+
+// TestRun_Errors checks that every problem with the arguments, the schema
+// file or the output directory is an error.
+func TestRun_Errors(t *testing.T) {
+	// The schema files are inside the module, so that they can import the
+	// package static. The go tool ignores testdata.
+	dir, err := os.MkdirTemp("testdata", "pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	write := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		source := "package schemas\n\nimport \"github.com/vedadiyan/mango/static\"\n\n" + body
+		if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+
+	// A directory with the name of the validator cannot be written to.
+	blocked := t.TempDir()
+	if err := os.Mkdir(filepath.Join(blocked, "user.schema.autogen.go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	user := filepath.Join("testdata", "user.go")
+
+	cases := map[string][]string{
+		"unknown flag":      {"-unknown"},
+		"missing file":      {filepath.Join(dir, "missing.go")},
+		"invalid schema":    {write("variable.go", "var n = 1\n\nfunc DefineX() static.Schema { return static.Schema{Conditions: static.Conditions{{\"a\": n}}} }")},
+		"invalid name":      {write("name.go", "func DefineX() (string, static.Schema) { return \"1x\", static.Schema{} }")},
+		"no type":           {write("type.go", "func DefineX() static.Schema { return static.Schema{Properties: static.Properties{\"a\": static.Scalar{}}} }")},
+		"invalid package":   {"-package", "no name", user},
+		"missing directory": {"-out", filepath.Join(dir, "missing"), user},
+		"blocked validator": {"-out", blocked, user},
+	}
+	for name, args := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := run(append([]string{"-out", t.TempDir()}, args...), env(nil), io.Discard); err == nil {
+				t.Fatal("no error")
+			}
+		})
+	}
+}
+
+// TestRun_ValidatorWithBackquote checks that a validator that a raw string
+// cannot hold is quoted, and that files are written next to the schema by
+// default.
+func TestRun_ValidatorWithBackquote(t *testing.T) {
+	dir, err := os.MkdirTemp("testdata", "pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "x.go")
+	source := "package schemas\n\nimport \"github.com/vedadiyan/mango/static\"\n\nfunc DefineX() static.Schema { return static.Schema{Title: \"a`b\"} }\n"
+	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{path}, env(nil), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	validator := constValue(t, parseGenerated(t, filepath.Join(dir, "x.schema.autogen.go")), "X_JSON_SCHEMA")
+	if !strings.Contains(validator, "a`b") {
+		t.Fatalf("the title is lost:\n%s", validator)
 	}
 }

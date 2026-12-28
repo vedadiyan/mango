@@ -40,28 +40,45 @@ type (
 
 	// Index describes the index options for a field.
 	Index struct {
-		Order      int
-		Unique     bool
-		Sparse     bool
+		// Order is 1 for an ascending and -1 for a descending index.
+		Order int
+		// Unique rejects documents with a value that already exists.
+		Unique bool
+		// Sparse leaves out documents without the field.
+		Sparse bool
+		// Background builds the index without blocking other operations.
 		Background bool
 	}
 
 	// Scalar describes a field holding a single value of one or more basic
 	// types.
 	Scalar struct {
-		Title        string
-		Description  string
-		Type         []BasicType
-		Required     bool
-		Min          int
-		Max          int
+		// Title is a short name for the schema.
+		Title string
+		// Description explains the schema.
+		Description string
+		// Type lists the allowed BSON types.
+		Type []BasicType
+		// Required makes the field mandatory.
+		Required bool
+		// Min is the minimum of a number.
+		Min int
+		// Max is the maximum of a number.
+		Max int
+		// ExclusiveMin excludes Min itself.
 		ExclusiveMin bool
+		// ExclusiveMax excludes Max itself.
 		ExclusiveMax bool
-		MultipleOf   float64
-		MinLen       uint
-		MaxLen       int
-		Pattern      string
-		Index        Index
+		// MultipleOf is a number that the value must be a multiple of.
+		MultipleOf float64
+		// MinLen is the minimum length of a string.
+		MinLen uint
+		// MaxLen is the maximum length of a string.
+		MaxLen int
+		// Pattern is a regular expression that a string must match.
+		Pattern string
+		// Index sets the index of the field. It is not generated yet.
+		Index Index
 
 		// ObjectName names the field when the scalar is a combinator spec.
 		ObjectName string
@@ -69,32 +86,48 @@ type (
 
 	// Enum describes a field restricted to a fixed set of values.
 	Enum[T Int | Float | String] struct {
-		Title       string
+		// Title is a short name for the schema.
+		Title string
+		// Description explains the schema.
 		Description string
-		Required    bool
-		Enum        []T
+		// Required makes the field mandatory.
+		Required bool
+		// Enum lists the allowed values.
+		Enum []T
 	}
 
 	// Composite describes a nested object.
 	Composite struct {
-		Title       string
+		// Title is a short name for the schema.
+		Title string
+		// Description explains the schema.
 		Description string
 
 		// Required is either a bool, marking the object itself as required,
 		// or a []string listing its required properties.
 		Required any
 
-		Properties           Properties
-		Dependencies         Dependencies
-		MaxProperties        int
-		MinProperties        int
+		// Properties maps the fields of an object to their schemas.
+		Properties Properties
+		// Dependencies maps a field to the fields that must be present with it.
+		Dependencies Dependencies
+		// MaxProperties is the maximum number of fields.
+		MaxProperties int
+		// MinProperties is the minimum number of fields.
+		MinProperties int
+		// AdditionalProperties allows fields that Properties does not list.
 		AdditionalProperties bool
-		Index                Index
+		// Index sets the index of the field. It is not generated yet.
+		Index Index
 
+		// OneOf holds schemas of which exactly one must match.
 		OneOf Combinator[OneOf]
+		// AnyOf holds schemas of which at least one must match.
 		AnyOf Combinator[AnyOf]
+		// AllOf holds schemas that must all match.
 		AllOf Combinator[AllOf]
-		Not   Combinator[Not]
+		// Not holds a condition that must not hold.
+		Not Combinator[Not]
 
 		// ObjectName names the object when it is a combinator spec.
 		ObjectName string
@@ -103,10 +136,14 @@ type (
 	// Combinator combines the schemas in Specs. T selects the kind of
 	// combination: OneOf, AnyOf, AllOf or Not.
 	Combinator[T OneOf | AnyOf | AllOf | Not] struct {
-		Title       string
+		// Title is a short name for the schema.
+		Title string
+		// Description explains the schema.
 		Description string
-		Specs       T
-		Index       Index
+		// Specs holds the schemas to combine.
+		Specs T
+		// Index sets the index of the field. It is not generated yet.
+		Index Index
 
 		// ObjectName names the combinator's generated type.
 		ObjectName string
@@ -114,13 +151,20 @@ type (
 
 	// Array describes a field holding a list of values matching Items.
 	Array[T Type] struct {
-		Required        bool
-		Items           T
-		MinItems        int
-		MaxItems        int
-		UniqueItems     bool
+		// Required makes the field mandatory.
+		Required bool
+		// Items describes the elements.
+		Items T
+		// MinItems is the minimum number of elements.
+		MinItems int
+		// MaxItems is the maximum number of elements.
+		MaxItems int
+		// UniqueItems requires all elements to be different.
+		UniqueItems bool
+		// AdditionalItems allows elements that Items does not describe.
 		AdditionalItems bool
-		Index           Index
+		// Index sets the index of the field. It is not generated yet.
+		Index Index
 
 		// AllowNull permits null elements.
 		AllowNull bool
@@ -147,19 +191,27 @@ type (
 
 	// Schema is the root of a schema definition.
 	Schema struct {
-		Title        string
-		Description  string
-		Properties   Properties
+		// Title is a short name for the schema.
+		Title string
+		// Description explains the schema.
+		Description string
+		// Properties maps the fields of a document to their schemas.
+		Properties Properties
+		// Dependencies maps a field to the fields that must be present with it.
 		Dependencies Dependencies
 
 		// Conditions are MongoDB query conditions that documents must also
 		// satisfy.
 		Conditions Conditions
 
+		// OneOf holds schemas of which exactly one must match.
 		OneOf Combinator[OneOf]
+		// AnyOf holds schemas of which at least one must match.
 		AnyOf Combinator[AnyOf]
+		// AllOf holds schemas that must all match.
 		AllOf Combinator[AllOf]
-		Not   Combinator[Not]
+		// Not holds a condition that must not hold.
+		Not Combinator[Not]
 	}
 
 	// BasicType is a MongoDB BSON type alias, as used by $jsonSchema's
@@ -195,20 +247,34 @@ type (
 
 // BSON types supported in schemas.
 const (
-	TypeDouble     BasicType = "double"
-	TypeString     BasicType = "string"
-	TypeBinary     BasicType = "binData"
-	TypeObjectId   BasicType = "objectId"
-	TypeBool       BasicType = "bool"
-	TypeNil        BasicType = "null"
-	TypeRegex      BasicType = "regex"
+	// TypeDouble is a 64-bit floating-point number.
+	TypeDouble BasicType = "double"
+	// TypeString is a UTF-8 string.
+	TypeString BasicType = "string"
+	// TypeBinary is binary data.
+	TypeBinary BasicType = "binData"
+	// TypeObjectId is an object ID.
+	TypeObjectId BasicType = "objectId"
+	// TypeBool is a boolean.
+	TypeBool BasicType = "bool"
+	// TypeNil is null.
+	TypeNil BasicType = "null"
+	// TypeRegex is a regular expression.
+	TypeRegex BasicType = "regex"
+	// TypeJavaScript is JavaScript code.
 	TypeJavaScript BasicType = "javascript"
-	TypeInt        BasicType = "int"
-	TypeDate       BasicType = "date"
-	TypeTimeStamp  BasicType = "timestamp"
-	TypeLong       BasicType = "long"
-	TypeDecimal    BasicType = "decimal"
-	TypeObject     BasicType = "object"
+	// TypeInt is a 32-bit integer.
+	TypeInt BasicType = "int"
+	// TypeDate is a point in time.
+	TypeDate BasicType = "date"
+	// TypeTimeStamp is MongoDB's internal timestamp.
+	TypeTimeStamp BasicType = "timestamp"
+	// TypeLong is a 64-bit integer.
+	TypeLong BasicType = "long"
+	// TypeDecimal is a 128-bit decimal number.
+	TypeDecimal BasicType = "decimal"
+	// TypeObject is a document.
+	TypeObject BasicType = "object"
 )
 
 // justPanic panics. The typ methods only mark their types as implementing
@@ -217,22 +283,27 @@ func justPanic() {
 	panic("this method should never be called")
 }
 
+// typ marks Scalar as a Type.
 func (Scalar) typ() {
 	justPanic()
 }
 
+// typ marks Enum as a Type.
 func (Enum[T]) typ() {
 	justPanic()
 }
 
+// typ marks Composite as a Type.
 func (Composite) typ() {
 	justPanic()
 }
 
+// typ marks Combinator as a Type.
 func (Combinator[T]) typ() {
 	justPanic()
 }
 
+// typ marks Array as a Type.
 func (Array[T]) typ() {
 	justPanic()
 }

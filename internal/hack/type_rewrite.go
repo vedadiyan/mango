@@ -35,18 +35,26 @@ type (
 	// Rewriter holds the state of a single Rewrite call: circular-reference
 	// tracking, the active policy, and deferred patch handlers.
 	Rewriter struct {
-		loopDetector      LoopDetector
+		// loopDetector records the types in progress.
+		loopDetector LoopDetector
+		// loopHandlerPolicy is the policy for circular references.
 		loopHandlerPolicy LoopHandlerPolicy
-		loopHandler       LoopHandler
-		cleanUp           map[reflect.Type]LoopHandlerPolicy
+		// loopHandler holds the patches to apply at the end.
+		loopHandler LoopHandler
+		// cleanUp records the types cached by this call.
+		cleanUp map[reflect.Type]LoopHandlerPolicy
 	}
 
 	// StructField describes a single field of a struct being rewritten.
 	StructField struct {
-		field      *reflect.StructField
+		// field is the field to rewrite.
+		field *reflect.StructField
+		// fieldIndex is the position of the field in the struct.
 		fieldIndex int
+		// structType is where the rewritten struct will be stored.
 		structType *reflect.Type
-		rewriter   *Rewriter
+		// rewriter is the call that the field belongs to.
+		rewriter *Rewriter
 	}
 
 	// LoopHandlerPolicy controls how Rewrite handles circular type references.
@@ -68,10 +76,15 @@ const (
 )
 
 var (
+	// metadataType is the type of Metadata.
 	metadataType = reflect.TypeFor[Metadata]()
-	typeCache    = make(map[reflect.Type]map[LoopHandlerPolicy]reflect.Type) // guarded by mut
-	nilType      = reflect.TypeFor[unsafe.Pointer]()                         // placeholder for circular fields
-	sharedMut    sync.Mutex
+	// typeCache holds the rewritten types by source type and policy. It is
+	// guarded by sharedMut.
+	typeCache = make(map[reflect.Type]map[LoopHandlerPolicy]reflect.Type)
+	// nilType is the placeholder for circular fields.
+	nilType = reflect.TypeFor[unsafe.Pointer]()
+	// sharedMut guards typeCache and the ABI state.
+	sharedMut sync.Mutex
 )
 
 // Rewrite returns a dynamically constructed equivalent of src in which
@@ -111,6 +124,8 @@ func Rewrite(src reflect.Type, crhp LoopHandlerPolicy) (o reflect.Type, err erro
 	return typ, nil
 }
 
+// cleanTypeCache removes the types cached by w, so that a failed rewrite leaves
+// nothing behind.
 func (w *Rewriter) cleanTypeCache() {
 	for key, value := range w.cleanUp {
 		delete(typeCache[key], value)

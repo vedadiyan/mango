@@ -27,6 +27,9 @@ Include:
 - steps to reproduce, or a proof of concept;
 - any suggested fix.
 
+The maintainers listed in [MAINTAINERS.md](MAINTAINERS.md) form the security
+response team.
+
 ## What to expect
 
 - We aim to acknowledge reports within 5 business days.
@@ -42,3 +45,6 @@ Of particular interest are issues in:
   memory between types using `unsafe`;
 - generated validators that accept documents they should reject;
 - generated code that could expose or corrupt data.
+
+The [security self-assessment](docs/security-self-assessment.md) describes the
+design and known risks.

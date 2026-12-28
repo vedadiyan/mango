@@ -29,7 +29,7 @@
 // generate sets. For every schema in a file it writes, next to the file:
 //
 //   - name.autogen.go with the Go types, setters, getters and field structs;
-//   - name.validator.autogen.go with a NameJSONSchema constant holding the
+//   - name.schema.autogen.go with a NAME_JSON_SCHEMA constant holding the
 //     MongoDB validator (unless -validator=false).
 //
 // where name is the snake_case schema name. Generated code is in the package
@@ -64,13 +64,20 @@ import (
 	"github.com/vedadiyan/mango/internal/codegen/generators"
 )
 
+// config holds the command line settings of a run.
 type config struct {
-	out       string
-	pkg       string
+	// out is the output directory. If empty, it is the directory of each file.
+	out string
+	// pkg is the package of the generated code. If empty, it is the package of
+	// each file.
+	pkg string
+	// validator reports whether to generate validator constants.
 	validator bool
-	files     []string
+	// files are the schema files to read.
+	files []string
 }
 
+// main runs mango and exits with status 1 if it fails.
 func main() {
 	if err := run(os.Args[1:], os.Getenv, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "mango:", err)
@@ -93,6 +100,8 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	return nil
 }
 
+// parseFlags reads the settings from args, with $GOPACKAGE and $GOFILE as
+// defaults. Usage and flag errors are written to stderr.
 func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (*config, error) {
 	cfg := &config{}
 	fs := flag.NewFlagSet("mango", flag.ContinueOnError)
@@ -176,7 +185,7 @@ func generateFile(cfg *config, file string) error {
 }
 
 // validatorSource returns Go source declaring the MongoDB validator of
-// schema as the constant <Name>JSONSchema.
+// schema as the constant <NAME>_JSON_SCHEMA.
 func validatorSource(pkg string, schema codegen.Schema) ([]byte, error) {
 	model, err := generators.ToBsonSchema(schema.TypedParam)
 	if err != nil {

@@ -29,14 +29,19 @@ import (
 type (
 	// ParserContext holds a parsed and type-checked Go source file.
 	ParserContext struct {
-		Ast         *ast.File
-		Info        *types.Info
+		// Ast is the parsed file.
+		Ast *ast.File
+		// Info holds the types and values found by the type checker.
+		Info *types.Info
+		// PackageName is the package of the file.
 		PackageName string
 	}
 
 	// KeyValue is a parsed key-value element of a composite literal.
 	KeyValue struct {
-		Key   string
+		// Key is the field name or map key.
+		Key string
+		// Value is the parsed value.
 		Value any
 	}
 
@@ -44,8 +49,10 @@ type (
 	// name. Value is a RawSchema for struct and map literals, or []any for
 	// slice and array literals.
 	TypedParam struct {
+		// TypeName is the fully qualified name of the literal's type.
 		TypeName string
-		Value    any
+		// Value holds the elements of the literal.
+		Value any
 	}
 
 	// RawSchema maps the keys of a parsed struct or map literal to their
@@ -61,16 +68,25 @@ type (
 
 // Fully qualified names of the schema types recognized by the parser.
 const (
-	ScalarType     = "github.com/vedadiyan/mango/static.Scalar"
-	CompositeType  = "github.com/vedadiyan/mango/static.Composite"
+	// ScalarType is static.Scalar.
+	ScalarType = "github.com/vedadiyan/mango/static.Scalar"
+	// CompositeType is static.Composite.
+	CompositeType = "github.com/vedadiyan/mango/static.Composite"
+	// EnumStringType is an enum of strings.
 	EnumStringType = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.String]"
-	EnumIntType    = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.Int]"
-	EnumIntFloat   = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.Float]"
+	// EnumIntType is an enum of integers.
+	EnumIntType = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.Int]"
+	// EnumIntFloat is an enum of floating-point numbers.
+	EnumIntFloat = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.Float]"
 
+	// OneOf is a combinator of which exactly one spec must match.
 	OneOf = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.OneOf]"
+	// AnyOf is a combinator of which at least one spec must match.
 	AnyOf = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.AnyOf]"
+	// AllOf is a combinator of which all specs must match.
 	AllOf = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.AllOf]"
-	Not   = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.Not]"
+	// Not is a combinator whose spec must not match.
+	Not = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.Not]"
 )
 
 var (
@@ -507,6 +523,10 @@ func (r TypedParam) GetMultipleOf() (*float64, error) {
 	innerSchema, err := Cast[RawSchema](r.Value)
 	if err != nil {
 		return nil, err
+	}
+	// A whole number, such as 5, is parsed as an integer.
+	if whole, ok := innerSchema.Lookup("MultipleOf").(int64); ok {
+		return new(float64(whole)), nil
 	}
 	return innerSchema.LookupCast[float64]("MultipleOf")
 }
@@ -958,77 +978,6 @@ func isOperatorDoc(m map[string]any) bool {
 		}
 	}
 	return len(m) > 0
-}
-
-// getConditions converts r to a plain map, converting nested schemas recursively.
-func (r RawSchema) getConditions() (map[string]any, error) {
-	items := make(map[string]any, 0)
-	for key, value := range r {
-		switch t := value.(type) {
-		case TypedParam:
-			{
-				res, err := t.getConditions()
-				if err != nil {
-					return nil, err
-				}
-				items[key] = res
-			}
-		case RawSchema:
-			{
-				res, err := t.getConditions()
-				if err != nil {
-					return nil, err
-				}
-				items[key] = res
-			}
-		default:
-			{
-				items[key] = t
-			}
-		}
-	}
-
-	return items, nil
-}
-
-// getConditions converts r to a list of plain maps. A schema yields one map;
-// a list yields one or more maps per element.
-func (r TypedParam) getConditions() ([]map[string]any, error) {
-	switch t := r.Value.(type) {
-	case RawSchema:
-		{
-			res, err := t.getConditions()
-			if err != nil {
-				return nil, err
-			}
-			return []map[string]any{res}, nil
-		}
-	case []any:
-		{
-			items := make([]map[string]any, 0)
-			for _, value := range t {
-				typedParam, err := Cast[TypedParam](value)
-				if err != nil {
-					return nil, err
-				}
-				if typedParam == nil {
-					continue
-				}
-				res, err := typedParam.getConditions()
-				if err != nil {
-					return nil, err
-				}
-				items = append(items, res...)
-			}
-
-			return items, nil
-		}
-	default:
-		{
-			return nil, fmt.Errorf("unexpected case")
-		}
-	}
-
 }
 
 // GetItems returns the schema's Items: a TypedParam for a single item

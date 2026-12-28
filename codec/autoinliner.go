@@ -31,13 +31,19 @@ type (
 	// anonymous struct fields. It works by viewing T as an equivalent type
 	// with the same memory layout and inline tags applied.
 	AutoInlinerCodec[T any] struct {
-		srcType     reflect.Type
+		// srcType is T.
+		srcType reflect.Type
+		// dynamicType is the rewritten type, which has the memory layout of T.
 		dynamicType reflect.Type
-		registry    *bson.Registry
+		// registry is used by Encode and Decode. If nil, they use the default.
+		registry *bson.Registry
 	}
 
+	// autoInlinerCodecOptions holds the settings made by AutoInlinerCodecOption.
 	autoInlinerCodecOptions struct {
-		crhp     hack.LoopHandlerPolicy
+		// crhp is the policy for circular type references.
+		crhp hack.LoopHandlerPolicy
+		// registry is the registry of the codec, or nil for the default.
 		registry *bson.Registry
 	}
 
@@ -45,6 +51,7 @@ type (
 	AutoInlinerCodecOption func(*autoInlinerCodecOptions)
 )
 
+// circRefHandlerOnce enables ABI patching once for the process.
 var circRefHandlerOnce sync.Once
 
 // WithCircRefBlock makes codec creation fail if T contains a circular type
