@@ -33,7 +33,7 @@ import (
 	type {{ $type }} bson.D
 
 	type {{ $type }}Type[T any] struct {
-		Root T `bson:"inline"`
+		Root T `bson:",inline"`
 	} 
 
 	func New{{ $type }} () {{ $type }} {
@@ -86,7 +86,7 @@ import (
 			var _{{ $type }}{{ $fieldName }}Name = tools.FieldName[{{ $type }}{{ $fieldName }}Specs[any]]()
 			{{ template "functions" (
 				dict 
-					"Field" 		(printf "%s%s" $type $fieldName) 
+					"Field" 		(trimPrefix (elementType (index $specs 0)) "*") 
 					"Name" 			$name
 					"SimpleName"	$fieldName
 					"Specs" 		$specs 
@@ -204,9 +204,18 @@ import (
 					}
 					{{- end }}
 					{{- end }}
+					{{- if eq $indirectType "time.Time" }}
+					case bson.DateTime: {
+						out := tools.Date(t)
+						return {{- if eq $isPointer true }} &out {{- else }} out {{- end }}, nil
+					}
+					{{- end }}
 					{{- if eq .IsBsonType true }}
 					case bson.D: {
 						return {{ .Field }}(t), nil
+					}
+					case bson.M: {
+						return {{ .Field }}(tools.Document(t)), nil
 					}
 					{{- end }}
 					{{- if or (eq $isPointer true) (eq .IsBsonType true)}}

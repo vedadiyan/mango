@@ -17,8 +17,13 @@ package tools
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 type (
@@ -26,7 +31,9 @@ type (
 	// value that is not a pointer, slice, array or interface.
 	Converter func(src reflect.Value, target reflect.Value) error
 
+	// options holds the settings made by Option.
 	options struct {
+		// converter copies individual values. If nil, they are assigned.
 		converter Converter
 	}
 
@@ -34,8 +41,39 @@ type (
 	Option func(*options)
 )
 
+var (
+	// dateTimeType is the type that the driver uses for dates in a bson.D.
+	dateTimeType = reflect.TypeFor[bson.DateTime]()
+	// timeType is the type of dates in generated code.
+	timeType = reflect.TypeFor[time.Time]()
+	// binaryType is the type that the driver uses for binary data in a bson.D.
+	binaryType = reflect.TypeFor[bson.Binary]()
+	// mapType is the type that the driver uses for documents if it is set to
+	// decode them to bson.M.
+	mapType = reflect.TypeFor[bson.M]()
+	// documentType is the underlying type of documents in generated code.
+	documentType = reflect.TypeFor[bson.D]()
+	// bytesType is the type of binary data in generated code.
+	bytesType = reflect.TypeFor[[]byte]()
+)
+
+// Date returns v as a time in UTC, as the driver decodes dates.
+func Date(v bson.DateTime) time.Time {
+	return v.Time().UTC()
+}
+
+// Document returns v as an ordered document, sorted by key.
+func Document(v bson.M) bson.D {
+	out := make(bson.D, 0, len(v))
+	for _, key := range slices.Sorted(maps.Keys(v)) {
+		out = append(out, bson.E{Key: key, Value: v[key]})
+	}
+	return out
+}
+
 // WithConverter sets the function Copy uses to copy individual values. By
-// default, values are assigned directly.
+// default, dates and binary data are converted to time.Time and []byte, and
+// other values are assigned directly.
 func WithConverter(fn Converter) Option {
 	return func(o *options) {
 		o.converter = fn
@@ -44,8 +82,9 @@ func WithConverter(fn Converter) Option {
 
 // Copy copies src into the value target points to. Pointers are followed
 // and allocated as needed, and slices and arrays are copied element by
-// element. All other values are copied by the converter, if one is set, or
-// assigned directly.
+// element. All other values are copied by the converter, if one is set. If
+// not, dates and binary data of the driver are converted to time.Time and
+// []byte, and values of the type of the target are assigned directly.
 //
 // target must be a non-nil pointer.
 func Copy(src any, target any, opts ...Option) error {
@@ -70,16 +109,17 @@ func Copy(src any, target any, opts ...Option) error {
 
 // cp copies sv into tv. See Copy.
 func cp(sv reflect.Value, tv reflect.Value, fn Converter) error {
-	if k := sv.Kind(); !sv.IsValid() || ((k == reflect.Pointer || k == reflect.Interface) && sv.IsNil()) {
+	// Follow source pointers and interfaces.
+	for sv.Kind() == reflect.Pointer || sv.Kind() == reflect.Interface {
+		sv = sv.Elem()
+	}
+	// The value is nil, or a pointer or interface led to nil.
+	if !sv.IsValid() {
 		tv.SetZero()
 		return nil
 	}
 
-	for sv.Kind() == reflect.Pointer {
-		sv = sv.Elem()
-	}
-
-	// Allocate target pointers and dereference source pointers.
+	// Allocate target pointers.
 	for tv.Kind() == reflect.Pointer {
 		tv.Set(reflect.New(tv.Type().Elem()))
 		tv = tv.Elem()
@@ -132,21 +172,48 @@ func cp(sv reflect.Value, tv reflect.Value, fn Converter) error {
 				}
 			}
 		}
-	// Copy the value held by the interface.
-	case reflect.Interface:
-		{
-			return cp(sv.Elem(), tv, fn)
-		}
 	default:
 		{
 			if fn != nil {
 				return fn(sv, tv)
 			}
 
-			tv.Set(sv)
-			return nil
+			return assign(sv, tv)
 		}
 	}
+}
+
+// assign sets tv to sv, converting dates and binary data of the driver. It
+// returns an error if tv has another type.
+func assign(sv reflect.Value, tv reflect.Value) error {
+	src, target := sv.Type(), tv.Type()
+	if src == target {
+		tv.Set(sv)
+		return nil
+	}
+	switch {
+	case src == dateTimeType && target == timeType:
+		{
+			tv.Set(reflect.ValueOf(Date(bson.DateTime(sv.Int()))))
+			return nil
+		}
+	case src == binaryType && target == bytesType:
+		{
+			tv.SetBytes(sv.Interface().(bson.Binary).Data)
+			return nil
+		}
+	case src == mapType && documentType.ConvertibleTo(target):
+		{
+			tv.Set(reflect.ValueOf(Document(sv.Interface().(bson.M))).Convert(target))
+			return nil
+		}
+	case !src.AssignableTo(target):
+		{
+			return fmt.Errorf("cannot copy %s to %s", src, target)
+		}
+	}
+	tv.Set(sv)
+	return nil
 }
 
 // FieldName returns the BSON key of the single field of struct type T: the

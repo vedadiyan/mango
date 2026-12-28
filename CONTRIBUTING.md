@@ -37,7 +37,8 @@ go test ./...
 ```
 
 Tests that need a running MongoDB are skipped unless `MANGO_TEST_MONGO_URI`
-is set, for example `MANGO_TEST_MONGO_URI=mongodb://localhost:27017`.
+is set, for example `MANGO_TEST_MONGO_URI=mongodb://localhost:27017`. CI runs
+them.
 
 ## Making changes
 
@@ -52,15 +53,19 @@ is set, for example `MANGO_TEST_MONGO_URI=mongodb://localhost:27017`.
 
 ```sh
 gofmt -l .        # must print nothing
+go mod tidy -diff # must print nothing
 go vet ./...
-go test ./...
-go test -race ./... # required for changes to internal/hack or codec
+go test -race -cover -coverpkg=./... ./...
 ```
+
+Total test coverage must stay at 90% or more. Add user-visible changes to
+`CHANGELOG.md`.
 
 ### Coding conventions
 
 - Format code with `gofmt`.
-- Every exported identifier has a doc comment that starts with its name.
+- Every type, field, constant, function and method has a doc comment that
+  starts with its name, including those that are not exported.
 - Return errors instead of panicking. Code that has to recover from a panic
   converts it into an error at the package boundary.
 - Keep `internal/hack` changes small and well tested: it modifies Go runtime
@@ -74,8 +79,8 @@ go test -race ./... # required for changes to internal/hack or codec
   `TestRewrite_CacheKeyedByPolicy`, with a doc comment that states the
   expected behaviour.
 - Tests that need MongoDB must skip when `MANGO_TEST_MONGO_URI` is not set.
-- Tests write temporary files to `t.TempDir()`, never into the package
-  directory. Schema fixtures go in `testdata/`.
+- Tests write temporary files to `t.TempDir()`. Schema files go in `testdata/`,
+  because they import `static`; tests delete the ones they create.
 
 ## Commits and sign-off
 

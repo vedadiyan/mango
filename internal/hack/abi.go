@@ -22,10 +22,13 @@ import (
 )
 
 var (
-	abi    reflect.Type // runtime's internal/abi.StructType, discovered via reflection
-	abiErr error        // non-nil if ABI patching is disabled or unavailable
+	// abi is the runtime's internal/abi.StructType, found by discoverABI.
+	abi reflect.Type
+	// abiErr is not nil if ABI patching is disabled or not available.
+	abiErr error
 )
 
+// init disables ABI patching until EnableAbiPatch is called.
 func init() {
 	EnableAbiPatch(false)
 }

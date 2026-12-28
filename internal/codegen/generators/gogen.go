@@ -19,11 +19,13 @@ import (
 	_ "embed"
 	"fmt"
 	"go/format"
-	"maps"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 
@@ -53,7 +55,8 @@ type (
 
 	// GoTypeOptions configures GetGoType.
 	GoTypeOptions struct {
-		optional string // "*" if the type is optional
+		// optional is "*" if the type is optional.
+		optional string
 	}
 
 	// GoTypeOption configures GetGoType.
@@ -64,21 +67,29 @@ type (
 
 	// Field describes a field of a generated struct.
 	Field struct {
+		// Name is the name of the field.
 		Name string
+		// Type is the Go type of the field.
 		Type string
+		// Tags is the struct tag of the field.
 		Tags string
 	}
 
 	// GoGenModel is the data passed to the code generation template.
 	GoGenModel struct {
+		// PackageName is the package of the generated code.
 		PackageName string
-		ImportList  []string
-		Fields      Types
+		// ImportList lists the packages to import. Unused ones are removed.
+		ImportList []string
+		// Fields holds the types to generate.
+		Fields Types
 	}
 
 	// ConcreteType is an element type together with its array depth.
 	ConcreteType struct {
-		Type  string
+		// Type is the element type.
+		Type string
+		// Depth is the number of array dimensions around it.
 		Depth int
 	}
 )
@@ -101,33 +112,62 @@ const (
 
 // Go type names used in generated code.
 const (
-	DateType       = "time.Time"
-	TimeType       = "bson.Timestamp"
-	ObjectIdType   = "bson.ObjectID"
-	BsonAType      = "bson.A"
-	BsonEType      = "bson.E"
-	BsonDType      = "bson.D"
-	BsonMType      = "bson.M"
-	BoolType       = "bool"
-	IntType        = "int"
-	Int8Type       = "int8"
-	Int16Type      = "int16"
-	Int32Type      = "int32"
-	Int64Type      = "int64"
-	UintType       = "uint"
-	Uint8Type      = "uint8"
-	Uint16Type     = "uint16"
-	Uint32Type     = "uint32"
-	Uint64Type     = "uint64"
-	Float32Type    = "float32"
-	Float64Type    = "float64"
-	Complex64Type  = "complex64"
+	// DateType is generated for dates.
+	DateType = "time.Time"
+	// TimeType is generated for MongoDB's internal timestamps.
+	TimeType = "bson.Timestamp"
+	// ObjectIdType is generated for object IDs.
+	ObjectIdType = "bson.ObjectID"
+	// BsonAType is a BSON array.
+	BsonAType = "bson.A"
+	// BsonEType is an element of a BSON document.
+	BsonEType = "bson.E"
+	// BsonDType is an ordered BSON document.
+	BsonDType = "bson.D"
+	// BsonMType is an unordered BSON document.
+	BsonMType = "bson.M"
+	// BoolType is generated for booleans.
+	BoolType = "bool"
+	// IntType is Go's int.
+	IntType = "int"
+	// Int8Type is Go's int8.
+	Int8Type = "int8"
+	// Int16Type is Go's int16.
+	Int16Type = "int16"
+	// Int32Type is generated for int.
+	Int32Type = "int32"
+	// Int64Type is generated for long.
+	Int64Type = "int64"
+	// UintType is Go's uint.
+	UintType = "uint"
+	// Uint8Type is Go's uint8.
+	Uint8Type = "uint8"
+	// Uint16Type is Go's uint16.
+	Uint16Type = "uint16"
+	// Uint32Type is Go's uint32.
+	Uint32Type = "uint32"
+	// Uint64Type is Go's uint64.
+	Uint64Type = "uint64"
+	// Float32Type is Go's float32.
+	Float32Type = "float32"
+	// Float64Type is generated for double.
+	Float64Type = "float64"
+	// DecimalType is generated for decimal.
+	DecimalType = "bson.Decimal128"
+	// Complex64Type is Go's complex64.
+	Complex64Type = "complex64"
+	// Complex128Type is Go's complex128.
 	Complex128Type = "complex128"
-	StringType     = "string"
-	ByteType       = "byte"
-	RuneType       = "rune"
-	BinaryType     = "[]byte"
-	AnyType        = "any"
+	// StringType is generated for strings, regular expressions and JavaScript.
+	StringType = "string"
+	// ByteType is Go's byte.
+	ByteType = "byte"
+	// RuneType is Go's rune.
+	RuneType = "rune"
+	// BinaryType is generated for binary data.
+	BinaryType = "[]byte"
+	// AnyType is generated for fields with several or unknown types.
+	AnyType = "any"
 )
 
 var (
@@ -140,6 +180,7 @@ var (
 		DateType,
 		TimeType,
 		ObjectIdType,
+		DecimalType,
 		BsonAType,
 		BsonEType,
 		BsonDType,
@@ -174,11 +215,15 @@ var (
 		DateType,
 		TimeType,
 		ObjectIdType,
+		DecimalType,
 	}
 
-	specialCharRegex = regexp.MustCompile(`^[^\w_]|^[\d]|([^\w])`)
+	// invalidNameRegex matches characters that names of fields and types cannot
+	// contain.
+	invalidNameRegex = regexp.MustCompile(`[^A-Za-z0-9_]`)
 
-	unquote = regexp.MustCompile(`[\"]|[\\"]`)
+	// specialCharRegex matches characters that names of enums cannot contain.
+	specialCharRegex = regexp.MustCompile(`^[^\w_]|^[\d]|([^\w])`)
 )
 
 // TemplateFunctions returns the functions available to the code generation
@@ -195,6 +240,7 @@ func TemplateFunctions() template.FuncMap {
 	splitPattern := regexp.MustCompile(`([\*\[\]]*)`)
 	arrayPattern := regexp.MustCompile(`^([\*\[\]]{2,})+`)
 	return template.FuncMap{
+		"goValue": goValue,
 		"hasPrefix": func(a, b string) bool {
 			return strings.HasPrefix(a, b)
 		},
@@ -238,19 +284,29 @@ func TemplateFunctions() template.FuncMap {
 // GoGenSource renders types as gofmt-formatted Go source in package
 // packageName.
 func GoGenSource(packageName string, types Types) ([]byte, error) {
-	tmpl, err := template.New("gogen").Funcs(TemplateFunctions()).Parse(goGenTemplate)
-	if err != nil {
-		return nil, err
-	}
-	var buffer bytes.Buffer
 	importList := []string{
 		"fmt",
 		"github.com/vedadiyan/mango/tools",
 		"go.mongodb.org/mongo-driver/v2/bson",
 		"go.mongodb.org/mongo-driver/v2/x/bsonx/bsoncore",
 	}
-	if err := tmpl.Execute(&buffer, &GoGenModel{packageName, importList, types}); err != nil {
+	return render(goGenTemplate, &GoGenModel{packageName, importList, types})
+}
+
+// render executes the template text with data and returns the result as
+// gofmt-formatted Go source without unused imports.
+func render(text string, data any) ([]byte, error) {
+	tmpl, err := template.New("gogen").Funcs(TemplateFunctions()).Parse(text)
+	if err != nil {
 		return nil, err
+	}
+	var buffer bytes.Buffer
+	if err := tmpl.Execute(&buffer, data); err != nil {
+		return nil, err
+	}
+	// Declaration errors are names that are used twice.
+	if _, err := parser.ParseFile(token.NewFileSet(), EmptyString, buffer.Bytes(), parser.DeclarationErrors); err != nil {
+		return nil, fmt.Errorf("the generated code is not valid: %w", err)
 	}
 	out, err := format.Source(buffer.Bytes())
 	if err != nil {
@@ -339,12 +395,13 @@ func ToGoTypeModel(in codegen.TypedParam, parents []string, forceOptional bool) 
 		typeName := identKey
 
 		if value.IsObject() {
-			res, err := ToGoTypeModel(value, currentIdentSlice, forceOptional)
+			typeIdentSlice := objectPath(parents, identKey)
+			res, err := ToGoTypeModel(value, typeIdentSlice, forceOptional)
 			if err != nil {
 				return nil, err
 			}
 			deepCopy(out, res)
-			typeName = flaten(currentIdentSlice)
+			typeName = flaten(typeIdentSlice)
 		}
 
 		explicitType, err := value.GetType()
@@ -370,15 +427,11 @@ func ToGoTypeModel(in codegen.TypedParam, parents []string, forceOptional bool) 
 			enumType := flaten([]string{"$", constructedTypeName})
 			out[enumType] = make(map[string][2]string)
 
-			typ := EmptyString
 			for i, value := range explicitEnum {
-				if typ == EmptyString {
-					typ = fmt.Sprintf("%T", value)
-				}
 				switch t := value.(type) {
 				case string:
 					{
-						enumValue := fmt.Sprintf(`"%s"`, unquote.ReplaceAllString(t, " "))
+						enumValue := strconv.Quote(t)
 						enumKey := strcase.ToScreamingSnake(flaten([]string{constructedTypeName, "_", specialCharRegex.ReplaceAllString(t, " ")}))
 						if _, ok := out[enumType][enumKey]; ok {
 							out[enumType][fmt.Sprintf("%s_%d", enumKey, i)] = [2]string{enumValue}
@@ -398,10 +451,10 @@ func ToGoTypeModel(in codegen.TypedParam, parents []string, forceOptional bool) 
 					}
 				}
 			}
-			out[enumType]["$type"] = [2]string{typ}
+			out[enumType]["$type"] = [2]string{enumGoType(value.TypeName)}
 		}
 
-		goType, err := GetGoType(constructedType, typeName, WithRequired(explicitRequired && !forceOptional))
+		goType, err := GetGoType(constructedType, objectTypeName(value, typeName), WithRequired(explicitRequired && !forceOptional))
 		if err != nil {
 			return nil, err
 		}
@@ -457,20 +510,15 @@ func ToGoArrayType(dim []bool, explicitKey string, value codegen.TypedParam, par
 		return nil, fmt.Errorf("expected at least one type but found zero")
 	}
 
-	explicitRequired, err := value.GetRequiredOrFalse()
-	if err != nil {
-		return nil, err
-	}
-
 	identKey := MakePascalCase(explicitKey)
 	parentIdentKey := flaten(parents)
-	currentIdentSlice := append(parents, identKey)
+	currentIdentSlice := objectPath(parents, identKey)
 
 	out := make(Types)
 	out[parentIdentKey] = make(map[string][2]string)
 
 	if len(items) > 1 {
-		out[parentIdentKey][identKey] = [2]string{"[]any"}
+		out[parentIdentKey][identKey] = [2]string{"[]any", GetTags(explicitKey, opts...)}
 		return out, nil
 	}
 
@@ -485,7 +533,7 @@ func ToGoArrayType(dim []bool, explicitKey string, value codegen.TypedParam, par
 	}
 
 	if currentType.IsArray() {
-		res, err := ToGoArrayType(append(dim, allowNull), identKey, items[0], parents, WithOmitEmpty(!explicitRequired))
+		res, err := ToGoArrayType(append(dim, allowNull), explicitKey, items[0], parents, opts...)
 		if err != nil {
 			return nil, err
 		}
@@ -497,7 +545,7 @@ func ToGoArrayType(dim []bool, explicitKey string, value codegen.TypedParam, par
 		return nil, err
 	}
 
-	goType, err := GetGoType(explicitType, flaten(currentIdentSlice))
+	goType, err := GetGoType(explicitType, objectTypeName(currentType, flaten(currentIdentSlice)))
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +554,7 @@ func ToGoArrayType(dim []bool, explicitKey string, value codegen.TypedParam, par
 		goType = fmt.Sprintf("*%s", goType)
 	}
 
-	goTags := GetTags(explicitKey, opts...)
+	goTags := GetTags(explicitKey, append(opts, WithOpaque(goType))...)
 
 	arrayDimensions := ""
 	for _, value := range dim {
@@ -551,8 +599,8 @@ func ToGoCombinatorType(explicitKey string, value codegen.TypedParam, parents []
 		parentIdentKey = flaten(parents)
 	}
 
-	currentIdentSlice := append(parents, identKey)
-	currentIdentKey := flaten(append(parents, identKey))
+	currentIdentSlice := objectPath(parents, identKey)
+	currentIdentKey := flaten(currentIdentSlice)
 
 	out := make(Types)
 	out[parentIdentKey] = make(map[string][2]string)
@@ -568,7 +616,7 @@ func ToGoCombinatorType(explicitKey string, value codegen.TypedParam, parents []
 			continue
 		}
 
-		explicitObjectName, err := innerSchema.GetObjectName()
+		explicitObjectName, err := spec.GetObjectName()
 		if err != nil {
 			return nil, err
 		}
@@ -581,7 +629,7 @@ func ToGoCombinatorType(explicitKey string, value codegen.TypedParam, parents []
 			hasInnerIdentKey = true
 		}
 
-		innerIdentSlice := append(currentIdentSlice, innerIdentKey)
+		innerIdentSlice := objectPath(currentIdentSlice, innerIdentKey)
 
 		if spec.IsArray() {
 			res, err := ToGoArrayType([]bool{false}, innerIdentKey, spec, currentIdentSlice)
@@ -612,7 +660,7 @@ func ToGoCombinatorType(explicitKey string, value codegen.TypedParam, parents []
 		if err != nil {
 			return nil, err
 		}
-		goType, err := GetGoType(explicitType, flaten(innerIdentSlice), WithRequired(explicitRequired))
+		goType, err := GetGoType(explicitType, objectTypeName(spec, flaten(innerIdentSlice)), WithRequired(explicitRequired))
 		if err != nil {
 			return nil, err
 		}
@@ -675,9 +723,13 @@ func GetGoType(in []string, name string, opts ...GoTypeOption) (string, error) {
 			{
 				typ = BoolType
 			}
-		case static.TypeDecimal, static.TypeDouble:
+		case static.TypeDouble:
 			{
 				typ = Float64Type
+			}
+		case static.TypeDecimal:
+			{
+				typ = DecimalType
 			}
 		case static.TypeInt:
 			{
@@ -715,6 +767,54 @@ func GetGoType(in []string, name string, opts ...GoTypeOption) (string, error) {
 	}
 
 	return fmt.Sprintf("%s%s", options.optional, typ), nil
+}
+
+// objectPath returns parents followed by the name for the type of the object
+// name. The code generated for a field and a type already uses some names, for
+// example the function XName for a field X, so these get the suffix Object.
+func objectPath(parents []string, name string) []string {
+	switch name {
+	case "Type":
+		{
+			name += "Object"
+		}
+	case "Name", "Specs", "BsonE":
+		{
+			// The type of the schema itself does not belong to a field.
+			if len(parents) > 1 {
+				name += "Object"
+			}
+		}
+	}
+	return append(slices.Clone(parents), name)
+}
+
+// objectTypeName returns the Go type for objects described by value: name if
+// value declares their properties, or else a document with any fields.
+func objectTypeName(value codegen.TypedParam, name string) string {
+	if value.IsObject() {
+		return name
+	}
+	return BsonDType
+}
+
+// enumGoType returns the Go type for the values of the enum named by the
+// fully qualified type name in.
+func enumGoType(in string) string {
+	switch in {
+	case codegen.EnumIntType:
+		{
+			return Int64Type
+		}
+	case codegen.EnumIntFloat:
+		{
+			return Float64Type
+		}
+	default:
+		{
+			return StringType
+		}
+	}
 }
 
 // WithOmitEmpty adds the omitempty option if val is true.
@@ -765,7 +865,13 @@ func deepCopy(dest Types, src Types) {
 			dest[key] = value
 			continue
 		}
-		maps.Copy(dest[key], value)
+		for name, field := range value {
+			if existing, ok := dest[key][name]; ok && existing[0] != field[0] && name != "$type" {
+				// Specs of a combinator can have a field with different types.
+				field = [2]string{AnyType, strings.Replace(field[1], ",opaque", "", 1)}
+			}
+			dest[key][name] = field
+		}
 	}
 }
 
@@ -782,7 +888,18 @@ func flaten(in []string) string {
 
 // MakePascalCase converts str to PascalCase.
 func MakePascalCase(str string) string {
-	return strcase.ToCamel(str)
+	out := invalidNameRegex.ReplaceAllString(strcase.ToCamel(str), "")
+	if out == EmptyString {
+		return EmptyString
+	}
+	// Exported names start with an upper case letter.
+	if first := out[0]; first >= 'a' && first <= 'z' {
+		return strcase.ToCamel(out)
+	}
+	if first := out[0]; first < 'A' || first > 'Z' {
+		return "X" + out
+	}
+	return out
 }
 
 // GetCombinatorType returns the combinator named by the fully qualified type

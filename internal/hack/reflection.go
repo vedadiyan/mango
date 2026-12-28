@@ -71,6 +71,8 @@ func concreteType(t reflect.Type) reflect.Type {
 	return t
 }
 
+// typeCascade wraps ct in the pointers, slices and arrays that wrap the concrete
+// type of t. For example, []*T and U yield []*U.
 func typeCascade(t reflect.Type, ct reflect.Type) reflect.Type {
 	out := ct
 	for _, i := range bluePrint(t) {

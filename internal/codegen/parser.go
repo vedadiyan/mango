@@ -29,14 +29,19 @@ import (
 type (
 	// ParserContext holds a parsed and type-checked Go source file.
 	ParserContext struct {
-		Ast         *ast.File
-		Info        *types.Info
+		// Ast is the parsed file.
+		Ast *ast.File
+		// Info holds the types and values found by the type checker.
+		Info *types.Info
+		// PackageName is the package of the file.
 		PackageName string
 	}
 
 	// KeyValue is a parsed key-value element of a composite literal.
 	KeyValue struct {
-		Key   string
+		// Key is the field name or map key.
+		Key string
+		// Value is the parsed value.
 		Value any
 	}
 
@@ -44,8 +49,10 @@ type (
 	// name. Value is a RawSchema for struct and map literals, or []any for
 	// slice and array literals.
 	TypedParam struct {
+		// TypeName is the fully qualified name of the literal's type.
 		TypeName string
-		Value    any
+		// Value holds the elements of the literal.
+		Value any
 	}
 
 	// RawSchema maps the keys of a parsed struct or map literal to their
@@ -61,16 +68,25 @@ type (
 
 // Fully qualified names of the schema types recognized by the parser.
 const (
-	ScalarType     = "github.com/vedadiyan/mango/static.Scalar"
-	CompositeType  = "github.com/vedadiyan/mango/static.Composite"
+	// ScalarType is static.Scalar.
+	ScalarType = "github.com/vedadiyan/mango/static.Scalar"
+	// CompositeType is static.Composite.
+	CompositeType = "github.com/vedadiyan/mango/static.Composite"
+	// EnumStringType is an enum of strings.
 	EnumStringType = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.String]"
-	EnumIntType    = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.Int]"
-	EnumIntFloat   = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.Float]"
+	// EnumIntType is an enum of integers.
+	EnumIntType = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.Int]"
+	// EnumIntFloat is an enum of floating-point numbers.
+	EnumIntFloat = "github.com/vedadiyan/mango/static.Enum[github.com/vedadiyan/mango/static.Float]"
 
+	// OneOf is a combinator of which exactly one spec must match.
 	OneOf = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.OneOf]"
+	// AnyOf is a combinator of which at least one spec must match.
 	AnyOf = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.AnyOf]"
+	// AllOf is a combinator of which all specs must match.
 	AllOf = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.AllOf]"
-	Not   = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.Not]"
+	// Not is a combinator whose spec must not match.
+	Not = "github.com/vedadiyan/mango/static.Combinator[github.com/vedadiyan/mango/static.Not]"
 )
 
 var (
@@ -508,7 +524,7 @@ func (r TypedParam) GetMultipleOf() (*float64, error) {
 	if err != nil {
 		return nil, err
 	}
-	return innerSchema.LookupCast[float64]("MultipleOf")
+	return innerSchema.lookupFloat("MultipleOf")
 }
 
 // GetPattern returns the schema's Pattern, or nil if it is not set.
@@ -855,9 +871,10 @@ func (r RawSchema) GetProperties() (Properties, error) {
 	return properties, nil
 }
 
-// GetConditions returns the schema's Conditions as plain maps, with nested
-// schemas converted recursively. It returns nil if Conditions is not set.
-func (r RawSchema) GetConditions() (map[string]any, error) {
+// GetConditions returns the schema's Conditions as a list of plain maps, with
+// nested schemas converted recursively. It returns nil if Conditions is not
+// set.
+func (r RawSchema) GetConditions() ([]any, error) {
 	typedParam, err := r.LookupCast[TypedParam]("Conditions")
 	if err != nil {
 		return nil, err
@@ -869,49 +886,27 @@ func (r RawSchema) GetConditions() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseCondition(items)
-}
-
-// GetObjectName returns the schema's ObjectName, or nil if it is not set.
-func (r RawSchema) GetObjectName() (*string, error) {
-	return r.LookupCast[string]("ObjectName")
-}
-
-// parseCondition converts a list of condition literals into one query
-// document. Operator documents for the same field are merged, so
-// {"age": {"$gte": 18}} and {"age": {"$lt": 65}} become
-// {"age": {"$gte": 18, "$lt": 65}}.
-func parseCondition(rawSchema []any) (map[string]any, error) {
-	values := make(map[string]any)
-	for _, item := range rawSchema {
-		v, err := plainValue(item)
+	out := make([]any, len(items))
+	for i, item := range items {
+		condition, err := plainValue(item)
 		if err != nil {
 			return nil, err
 		}
-		cond, ok := v.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("condition must be a document, got %T", v)
+		if _, ok := condition.(map[string]any); !ok {
+			return nil, fmt.Errorf("condition must be a document, got %T", condition)
 		}
-		for key, val := range cond {
-			existing, seen := values[key]
-			if !seen {
-				values[key] = val
-				continue
-			}
-			a, aok := existing.(map[string]any)
-			b, bok := val.(map[string]any)
-			if !aok || !bok || !isOperatorDoc(a) || !isOperatorDoc(b) {
-				return nil, fmt.Errorf("conflicting conditions for %q", key)
-			}
-			for op, x := range b {
-				if _, dup := a[op]; dup {
-					return nil, fmt.Errorf("duplicate %s condition for %q", op, key)
-				}
-				a[op] = x
-			}
-		}
+		out[i] = condition
 	}
-	return values, nil
+	return out, nil
+}
+
+// GetObjectName returns the schema's ObjectName, or nil if it is not set.
+func (t TypedParam) GetObjectName() (*string, error) {
+	innerSchema, err := t.GetSchema()
+	if err != nil || innerSchema == nil {
+		return nil, err
+	}
+	return innerSchema.LookupCast[string]("ObjectName")
 }
 
 // plainValue converts a parsed value into plain Go values for a query
@@ -948,87 +943,6 @@ func plainValue(v any) (any, error) {
 	default:
 		return t, nil
 	}
-}
-
-// isOperatorDoc reports whether every key of m is a query operator ($...).
-func isOperatorDoc(m map[string]any) bool {
-	for k := range m {
-		if len(k) == 0 || k[0] != '$' {
-			return false
-		}
-	}
-	return len(m) > 0
-}
-
-// getConditions converts r to a plain map, converting nested schemas recursively.
-func (r RawSchema) getConditions() (map[string]any, error) {
-	items := make(map[string]any, 0)
-	for key, value := range r {
-		switch t := value.(type) {
-		case TypedParam:
-			{
-				res, err := t.getConditions()
-				if err != nil {
-					return nil, err
-				}
-				items[key] = res
-			}
-		case RawSchema:
-			{
-				res, err := t.getConditions()
-				if err != nil {
-					return nil, err
-				}
-				items[key] = res
-			}
-		default:
-			{
-				items[key] = t
-			}
-		}
-	}
-
-	return items, nil
-}
-
-// getConditions converts r to a list of plain maps. A schema yields one map;
-// a list yields one or more maps per element.
-func (r TypedParam) getConditions() ([]map[string]any, error) {
-	switch t := r.Value.(type) {
-	case RawSchema:
-		{
-			res, err := t.getConditions()
-			if err != nil {
-				return nil, err
-			}
-			return []map[string]any{res}, nil
-		}
-	case []any:
-		{
-			items := make([]map[string]any, 0)
-			for _, value := range t {
-				typedParam, err := Cast[TypedParam](value)
-				if err != nil {
-					return nil, err
-				}
-				if typedParam == nil {
-					continue
-				}
-				res, err := typedParam.getConditions()
-				if err != nil {
-					return nil, err
-				}
-				items = append(items, res...)
-			}
-
-			return items, nil
-		}
-	default:
-		{
-			return nil, fmt.Errorf("unexpected case")
-		}
-	}
-
 }
 
 // GetItems returns the schema's Items: a TypedParam for a single item
@@ -1204,6 +1118,15 @@ func CopyCast[T any](v any) (T, error) {
 // LookupCast is like the LookupCast function, using r as the map.
 func (r RawSchema) LookupCast[T any](key string) (*T, error) {
 	return LookupCast[T](key, r)
+}
+
+// lookupFloat is like LookupCast for a number that can be written as a whole
+// number, such as 5, which is parsed as an integer.
+func (r RawSchema) lookupFloat(key string) (*float64, error) {
+	if whole, ok := r.Lookup(key).(int64); ok {
+		return new(float64(whole)), nil
+	}
+	return r.LookupCast[float64](key)
 }
 
 // LookupCast returns the value stored under key in mapper, asserted to type

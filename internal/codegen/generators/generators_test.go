@@ -351,40 +351,41 @@ func TestGenericType_EmptyName(t *testing.T) {
 	}
 }
 
-// TestToMongoValidationSchema_ConditionValues checks that conditions are
-// merged into the validator as query documents: operators on the same field
-// are combined, and plain values, lists ($in) and equality conditions are
-// kept as written.
-func TestToMongoValidationSchema_ConditionValues(t *testing.T) {
-	m := bsonSchema(t, `func DefineUser() (string, static.Schema) {
-	return "User", static.Schema{
-		Properties: static.Properties{"age": static.Scalar{Type: []static.BasicType{static.TypeInt}}},
-		Conditions: static.Conditions{
-			{"age": static.Condition{"$gte": 18}},
-			{"age": static.Condition{"$lt": 65}},
-			{"status": static.Condition{"$in": []string{"a", "b"}}},
-			{"kind": "member"},
-		},
+// TestToMongoValidationSchema_Conditions checks that the schema is always
+// under $jsonSchema, and that every condition is a separate entry of $and, so
+// that conditions cannot replace each other or the schema.
+func TestToMongoValidationSchema_Conditions(t *testing.T) {
+	cases := map[string]struct{ conditions, want string }{
+		"none":             {``, ``},
+		"one":              {`{"age": static.Condition{"$lt": 18}}`, `{"age":{"$lt":18}}`},
+		"same field":       {`{"age": static.Condition{"$gte": 18}}, {"age": static.Condition{"$lt": 65}}`, `{"age":{"$gte":18}},{"age":{"$lt":65}}`},
+		"same operator":    {`{"a": static.Condition{"$ne": 1}}, {"a": static.Condition{"$ne": 2}}`, `{"a":{"$ne":1}},{"a":{"$ne":2}}`},
+		"value and list":   {`{"a": "x"}, {"a": static.Condition{"$in": []string{"x", "y"}}}`, `{"a":"x"},{"a":{"$in":["x","y"]}}`},
+		"two $or":          {`{"$or": []static.Condition{{"a": 1}, {"b": 2}}}, {"$or": []static.Condition{{"c": 3}, {"d": 4}}}`, `{"$or":[{"a":1},{"b":2}]},{"$or":[{"c":3},{"d":4}]}`},
+		"two $expr":        {`{"$expr": static.Condition{"$gt": []string{"$a", "$b"}}}, {"$expr": static.Condition{"$lt": []string{"$c", "$d"}}}`, `{"$expr":{"$gt":["$a","$b"]}},{"$expr":{"$lt":["$c","$d"]}}`},
+		"another schema":   {`{"$jsonSchema": static.Condition{"title": "other"}}`, `{"$jsonSchema":{"title":"other"}}`},
+		"$and by the user": {`{"$and": []static.Condition{{"a": 1}, {"b": 2}}}`, `{"$and":[{"a":1},{"b":2}]}`},
 	}
-}`)
-	js, err := ToMongoValidationSchema(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, []byte(js)); err != nil {
-		t.Fatal(err)
-	}
-	out := compact.String()
-	for _, want := range []string{
-		`"$jsonSchema":`,
-		`"age":{"$gte":18,"$lt":65}`,
-		`"status":{"$in":["a","b"]}`,
-		`"kind":"member"`,
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("validator does not contain %s:\n%s", want, out)
-		}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			validator, err := ToMongoValidationSchema(bsonSchema(t, `func DefineX() static.Schema {
+	return static.Schema{Title: "T", Conditions: static.Conditions{`+c.conditions+`}}
+}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			if err := json.Compact(&out, []byte(validator)); err != nil {
+				t.Fatal(err)
+			}
+			want := `{"$jsonSchema":{"title":"T"}}`
+			if c.want != "" {
+				want = `{"$and":[` + c.want + `],"$jsonSchema":{"title":"T"}}`
+			}
+			if out.String() != want {
+				t.Errorf("got %s, want %s", out.String(), want)
+			}
+		})
 	}
 }
 

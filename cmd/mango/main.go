@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Command mango generates Go types and MongoDB validators from schema
-// definitions.
+// Command mango generates Go types, MongoDB validators and indexes from
+// schema definitions.
 //
 // It is meant to be run by go generate. Add a directive to the file that
 // declares the schemas:
@@ -29,8 +29,10 @@
 // generate sets. For every schema in a file it writes, next to the file:
 //
 //   - name.autogen.go with the Go types, setters, getters and field structs;
-//   - name.validator.autogen.go with a NameJSONSchema constant holding the
-//     MongoDB validator (unless -validator=false).
+//   - name.schema.autogen.go with a NAME_JSON_SCHEMA constant holding the
+//     MongoDB validator (unless -validator=false);
+//   - name.index.autogen.go with a NameIndexes function returning the indexes
+//     (unless -indexes=false).
 //
 // where name is the snake_case schema name. Generated code is in the package
 // named by -package, else $GOPACKAGE, else the schema file's package.
@@ -44,6 +46,7 @@
 //	-out dir         write generated files to dir instead of next to each file
 //	-package name    package name of the generated code
 //	-validator       generate validator constants (default true)
+//	-indexes         generate index functions (default true)
 package main
 
 import (
@@ -64,13 +67,22 @@ import (
 	"github.com/vedadiyan/mango/internal/codegen/generators"
 )
 
+// config holds the command line settings of a run.
 type config struct {
-	out       string
-	pkg       string
+	// out is the output directory. If empty, it is the directory of each file.
+	out string
+	// pkg is the package of the generated code. If empty, it is the package of
+	// each file.
+	pkg string
+	// validator reports whether to generate validator constants.
 	validator bool
-	files     []string
+	// indexes reports whether to generate index functions.
+	indexes bool
+	// files are the schema files to read.
+	files []string
 }
 
+// main runs mango and exits with status 1 if it fails.
 func main() {
 	if err := run(os.Args[1:], os.Getenv, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "mango:", err)
@@ -93,6 +105,8 @@ func run(args []string, getenv func(string) string, stderr io.Writer) error {
 	return nil
 }
 
+// parseFlags reads the settings from args, with $GOPACKAGE and $GOFILE as
+// defaults. Usage and flag errors are written to stderr.
 func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (*config, error) {
 	cfg := &config{}
 	fs := flag.NewFlagSet("mango", flag.ContinueOnError)
@@ -104,6 +118,7 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (*c
 	fs.StringVar(&cfg.out, "out", "", "write generated files to `dir` instead of next to each file")
 	fs.StringVar(&cfg.pkg, "package", getenv("GOPACKAGE"), "package `name` of the generated code")
 	fs.BoolVar(&cfg.validator, "validator", true, "generate validator constants")
+	fs.BoolVar(&cfg.indexes, "indexes", true, "generate index functions")
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -143,11 +158,20 @@ func generateFile(cfg *config, file string) error {
 		pkg = pc.PackageName
 	}
 
+	written := make(map[string]bool)
 	for _, schema := range schemas {
 		if !token.IsIdentifier(schema.Name) {
 			return fmt.Errorf("schema name %q is not a valid Go identifier", schema.Name)
 		}
 		base := filepath.Join(dir, strcase.ToSnake(schema.Name))
+
+		if written[base] {
+			return fmt.Errorf("two schemas have the name %s", schema.Name)
+		}
+		written[base] = true
+		if err := generators.ValidateNames(schema.Name, schema.TypedParam); err != nil {
+			return fmt.Errorf("%s: %w", schema.Name, err)
+		}
 
 		types, err := generators.ToGoTypeModel(schema.TypedParam, []string{schema.Name}, false)
 		if err != nil {
@@ -161,22 +185,44 @@ func generateFile(cfg *config, file string) error {
 			return err
 		}
 
-		if !cfg.validator {
-			continue
+		if cfg.validator {
+			source, err := validatorSource(pkg, schema)
+			if err != nil {
+				return fmt.Errorf("%s: %w", schema.Name, err)
+			}
+			if err := os.WriteFile(fmt.Sprintf("%s.schema.autogen.go", base), source, 0o644); err != nil {
+				return err
+			}
 		}
-		source, err = validatorSource(pkg, schema)
-		if err != nil {
-			return fmt.Errorf("%s: %w", schema.Name, err)
-		}
-		if err := os.WriteFile(fmt.Sprintf("%s.schema.autogen.go", base), source, 0o644); err != nil {
-			return err
+
+		if cfg.indexes {
+			if name := schema.Name + "Indexes"; types[name] != nil {
+				return fmt.Errorf("%s: the object \"indexes\" and the index function have the same name %s; use -indexes=false", schema.Name, name)
+			}
+			source, err := indexSource(pkg, schema)
+			if err != nil {
+				return fmt.Errorf("%s: %w", schema.Name, err)
+			}
+			if err := os.WriteFile(fmt.Sprintf("%s.index.autogen.go", base), source, 0o644); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
+// indexSource returns Go source declaring the function <Name>Indexes, which
+// returns the indexes of schema.
+func indexSource(pkg string, schema codegen.Schema) ([]byte, error) {
+	indexes, err := generators.ToIndexes(schema.TypedParam)
+	if err != nil {
+		return nil, err
+	}
+	return generators.IndexGenSource(pkg, schema.Name, indexes)
+}
+
 // validatorSource returns Go source declaring the MongoDB validator of
-// schema as the constant <Name>JSONSchema.
+// schema as the constant <NAME>_JSON_SCHEMA.
 func validatorSource(pkg string, schema codegen.Schema) ([]byte, error) {
 	model, err := generators.ToBsonSchema(schema.TypedParam)
 	if err != nil {
