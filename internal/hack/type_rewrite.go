@@ -44,6 +44,8 @@ type (
 		loopHandlerPolicy LoopHandlerPolicy
 		// loopHandler holds the patches to apply at the end.
 		loopHandler LoopHandler
+		// embedded holds the rebuilt types of embedded structs.
+		embedded map[reflect.Type]reflect.Type
 		// cleanUp records the types cached by this call.
 		cleanUp map[reflect.Type]LoopHandlerPolicy
 	}
@@ -118,6 +120,7 @@ func Rewrite(src reflect.Type, crhp LoopHandlerPolicy) (o reflect.Type, err erro
 	w := &Rewriter{}
 	w.cleanUp = make(map[reflect.Type]LoopHandlerPolicy)
 	w.loopDetector = make(LoopDetector)
+	w.embedded = make(map[reflect.Type]reflect.Type)
 	w.loopHandlerPolicy = crhp
 
 	typ, err := w.typeRewrite(src, crhp)
@@ -240,18 +243,18 @@ func (w *Rewriter) typeRewrite(src reflect.Type, crhp LoopHandlerPolicy) (reflec
 // changed is true.
 func (w *Rewriter) structRewrite(src reflect.Type, changed bool) (reflect.Type, error) {
 	var finalResult reflect.Type
-	out := make([]reflect.StructField, 0)
+	out := make([]reflect.StructField, 0, src.NumField())
 	w.loopDetector.track(src, &finalResult)
 	defer w.loopDetector.release(src)
 
 	for i := range src.NumField() {
 		field := src.Field(i)
+		original := field
 		structField := StructField{&field, i, &finalResult, w}
 		f, err := structField.Build()
 		if err != nil {
 			return nil, err
 		}
-		original := src.Field(i)
 		changed = changed || f.Type != original.Type || f.Tag != original.Tag || f.Name != original.Name || f.Anonymous != original.Anonymous
 		out = append(out, *f)
 	}
@@ -281,9 +284,14 @@ func (w *Rewriter) fieldRewrite(field *reflect.StructField) (reflect.Type, error
 	if isHidden(indirectType) {
 		return nil, fmt.Errorf("%s cannot be embedded, because its content is private: use a field with a name", indirectType)
 	}
-	out, err := w.structRewrite(indirectType, true)
-	if err != nil {
-		return nil, err
+	out, ok := w.embedded[indirectType]
+	if !ok {
+		res, err := w.structRewrite(indirectType, true)
+		if err != nil {
+			return nil, err
+		}
+		out = res
+		w.embedded[indirectType] = out
 	}
 	return pointerTo(out, n), nil
 }
@@ -291,12 +299,15 @@ func (w *Rewriter) fieldRewrite(field *reflect.StructField) (reflect.Type, error
 // isHidden reports whether the struct type src holds a value that inlining would
 // lose, such as time.Time: it has a text form, but no exported fields.
 func isHidden(src reflect.Type) bool {
+	if !reflect.PointerTo(src).Implements(textMarshalerType) {
+		return false
+	}
 	for field := range src.Fields() {
 		if field.IsExported() || field.Anonymous {
 			return false
 		}
 	}
-	return reflect.PointerTo(src).Implements(textMarshalerType)
+	return true
 }
 
 // hasOwnEncoding reports whether the struct type src encodes itself. A method
@@ -317,9 +328,9 @@ func hasOwnEncoding(src reflect.Type) bool {
 // implementsMarshaler reports whether src, or a pointer to it, implements an
 // interface of the driver for encoding.
 func implementsMarshaler(src reflect.Type) bool {
+	// A pointer to src also has the methods of src.
 	ptr := reflect.PointerTo(src)
-	return src.Implements(valueMarshalerType) || src.Implements(marshalerType) ||
-		ptr.Implements(valueMarshalerType) || ptr.Implements(marshalerType)
+	return ptr.Implements(valueMarshalerType) || ptr.Implements(marshalerType)
 }
 
 // Build returns the rewritten field. Fields whose bson tag includes the

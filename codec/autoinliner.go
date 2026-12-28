@@ -168,6 +168,9 @@ func NewAutoInlinerCodec[T any](opts ...AutoInlinerCodecOption) (*AutoInlinerCod
 
 // Encode marshals value to BSON with anonymous fields inlined.
 func (x *AutoInlinerCodec[T]) Encode(value *T) ([]byte, error) {
+	if x.dynamicType == x.srcType {
+		return x.marshal(value)
+	}
 	out := convert(value, x.dynamicType)
 	return x.marshal(out.Interface())
 }
