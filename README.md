@@ -124,7 +124,7 @@ From the schema above, Mango produces this validator:
     },
     "required": ["name", "role"]
   },
-  "age": { "$gte": 18 }
+  "$and": [{ "age": { "$gte": 18 } }]
 }
 ```
 
